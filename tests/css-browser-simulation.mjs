@@ -54,7 +54,7 @@ const violations = [];
 for (const [engineName, engine] of Object.entries({ chromium, firefox, webkit })) {
 const browser = await engine.launch({ headless: true });
 try {
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  for (const viewport of [{ width: 320, height: 740 }, { width: 360, height: 800 }, { width: 390, height: 844 }, { width: 430, height: 932 }, { width: 768, height: 1024 }, { width: 1024, height: 768 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }]) {
     const page = await browser.newPage({ viewport });
     page.on("pageerror", error => { throw error; });
     page.on("console", msg => { if (msg.type() === "error" && /Content Security Policy|Refused to apply inline style/.test(msg.text())) violations.push(msg.text()); });
@@ -65,16 +65,34 @@ try {
       listingDisplay: getComputedStyle(document.querySelector(".listing-grid")).display,
       emptyDisplay: getComputedStyle(document.querySelector(".empty-state")).display,
       gridColumns: getComputedStyle(document.querySelector(".listing-grid")).gridTemplateColumns,
-      cssLink: !!document.querySelector('link[href*="/assets/regal.css"]')
+      cssLink: !!document.querySelector('link[href*="/assets/regal.css"]'),
+      language: (() => { const el=document.querySelector("#regal-language-toggle"); const r=el.getBoundingClientRect(); const s=getComputedStyle(el); return {left:r.left,right:r.right,bottom:innerHeight-r.bottom,position:s.position,visibility:s.visibility,display:s.display}; })(),
+      whatsapp: (() => { const el=document.querySelector(".whatsapp-float"); const r=el.getBoundingClientRect(); const s=getComputedStyle(el); return {left:r.left,right:r.right,bottom:innerHeight-r.bottom,position:s.position,visibility:s.visibility,display:s.display}; })()
     }));
     assert.equal(home.heroDisplay, "block");
     assert.equal(home.listingDisplay, "grid");
     assert.equal(home.emptyDisplay, "none");
     assert.equal(home.cssLink, true);
+    assert.equal(home.language.position, "fixed");
+    assert.equal(home.whatsapp.position, "fixed");
+    assert.ok(home.language.visibility !== "hidden" && home.language.display !== "none");
+    assert.ok(home.whatsapp.visibility !== "hidden" && home.whatsapp.display !== "none");
+    assert.ok(home.language.left >= 0 && home.language.right < viewport.width / 2, "language toggle stays on the left");
+    assert.ok(home.whatsapp.left > viewport.width / 2 && home.whatsapp.right <= viewport.width, "WhatsApp stays on the right");
+    assert.ok(home.language.right < home.whatsapp.left, "floating controls do not overlap");
+    assert.ok(Math.abs(home.language.bottom - home.whatsapp.bottom) <= 2, "floating controls share a bottom alignment");
     await page.evaluate(() => document.querySelector(".empty-state").classList.add("is-visible"));
     assert.equal(await page.locator(".empty-state").evaluate(el => getComputedStyle(el).display), "block");
     await page.evaluate(() => document.querySelector(".links")?.classList.add("menu-open"));
     if (viewport.width <= 600) assert.equal(await page.locator(".links").evaluate(el => getComputedStyle(el).display), "flex");
+    const langButton = page.locator("#regal-language-toggle");
+    await langButton.click();
+    assert.equal(await page.locator("html").getAttribute("lang"), "en");
+    assert.equal(await langButton.textContent(), "عربي");
+    await langButton.click();
+    assert.equal(await page.locator("html").getAttribute("lang"), "ar");
+    assert.equal(await langButton.textContent(), "EN");
+    assert.ok(home.language.bottom >= 0 && home.whatsapp.bottom >= 0, "floating controls remain within viewport vertically");
     await page.close();
   }
   const adminPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -102,7 +120,7 @@ try {
   assert.equal(adminStyles.inlineStyles, 0);
   assert.equal(adminStyles.inlineStyleBlocks, 0);
   assert.deepEqual(violations, []);
-  console.log(JSON.stringify({ status: "passed", engine: engineName, viewports: ["1440x900", "390x844"], admin: adminStyles, cspViolations: violations.length }));
+  console.log(JSON.stringify({ status: "passed", engine: engineName, viewports: ["320x740","360x800","390x844","430x932","768x1024","1024x768","1440x900","1920x1080"], admin: adminStyles, cspViolations: violations.length }));
 } finally {
   await browser.close();
 }
