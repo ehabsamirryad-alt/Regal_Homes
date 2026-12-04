@@ -8,19 +8,20 @@ Source backup for the live Cloudflare Worker at https://www.regalhomes.workers.d
 - `admin-template.html`: static UI-only starter template. Login/setup forms and admin API JavaScript have been removed; it is not a live admin panel.
 - `database/schema.sql`: D1 schema only. It contains no property records, visitor logs, password hashes, sessions, or other database contents.
 - `wrangler.toml`: deployment configuration with D1, Workers AI, and the existing one-minute cron trigger.
-- `.github/workflows/deploy.yml`: optional push-to-deploy workflow.
+- `scripts/sync-homepage.mjs`: automatically copies `index.html` into the Worker `PAGE` constant before deployment.
+- `.github/workflows/deploy.yml`: push-to-deploy workflow.
 
 ## Important security notes
 This repository is currently **public**. Do not commit API keys, Cloudflare tokens, passwords, password hashes, session tokens, visitor/IP logs, or production database exports.
 The live `RESEND_API_KEY` is a Cloudflare Worker secret and is intentionally not stored here.
 The D1 database is backed up here as schema only, not as customer/property data.
 
-## Automatic deployment
-Add a GitHub Actions repository secret named `CLOUDFLARE_API_TOKEN` with a Cloudflare API token scoped to the required Workers deployment permissions. Then pushes to `main` that change `worker.js` or `wrangler.toml` will deploy automatically. The workflow safely skips deployment while the secret is absent.
-The Cloudflare account ID is configured in `wrangler.toml`; it is an identifier, not a secret.
+## Automatic homepage deployment
+Add a GitHub Actions repository secret named `CLOUDFLARE_API_TOKEN` with a Cloudflare API token scoped to Workers deployment. After that, a push to `main` that changes `index.html` automatically syncs the homepage into `worker.js` and deploys the Worker. The workflow safely skips deployment while the secret is absent.
+The Cloudflare account ID and D1 database ID in `wrangler.toml` are identifiers, not secrets.
 
-## Editing workflow
-Make homepage edits in `index.html`, then sync the updated HTML into the `PAGE` constant in `worker.js` before deploying. Keep the Worker source and homepage in the same commit so the deployed app and backup stay aligned. Future changes made directly in Cloudflare will not magically sync back to GitHub; deploy from this repository or commit the corresponding changes here first.
+## Admin page baseline
+`admin-template.html` is intentionally static and sanitized: no password field, setup flow, admin API calls, or authentication logic. It is a safe visual starting point only. The real production admin page remains inside `worker.js` and its server-side authorization must be preserved when making changes. Changes to the template do not alter the live admin page.
 
 ## Database restore
 `database/schema.sql` recreates the schema only. It does not restore data. Keep production D1 exports encrypted and outside this public repository.

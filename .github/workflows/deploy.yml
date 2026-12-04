@@ -4,8 +4,10 @@ on:
   push:
     branches: [main]
     paths:
+      - "index.html"
       - "worker.js"
       - "wrangler.toml"
+      - "scripts/sync-homepage.mjs"
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
@@ -24,6 +26,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - name: Sync homepage into Worker
+        run: node scripts/sync-homepage.mjs
       - name: Deploy to Cloudflare
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
