@@ -22,3 +22,10 @@ GitHub Actions runs static checks and scheduled low-to-medium production checks.
 - Do not run destructive SQL injection, XSS, password guessing, or state-changing tests against production.
 - The scheduled security monitor is heuristic monitoring, not a guarantee against every bot or attack.
 - Production D1 data is not backed up by the schema file; maintain a separate encrypted export and verify restoration.
+
+## Findings from the first live automated run (2026-12-04)
+- Static guardrails: 12/12 passed.
+- Production smoke: the first level-3 run passed the homepage, admin-shell, health, robots, anonymous admin-read denial, public status shape, SQLi-shaped search, XSS-shaped search, and pagination checks.
+- One long-search probe returned a Cloudflare Worker exception (HTTP 500) and the error response did not carry the Worker security headers. Treat this as unresolved until reproduced and diagnosed; do not mark the suite fully green.
+- Static review warnings: CSP currently includes `'unsafe-inline'`, and the existing PBKDF2 configuration uses 100,000 iterations. Plan a nonce/hash CSP migration and a versioned password-hash upgrade that keeps existing admin access working.
+- Level 4 and level 5 production checks have not yet been confirmed successful.
