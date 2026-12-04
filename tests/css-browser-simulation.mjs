@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { chromium } from "playwright";
+import { chromium, firefox, webkit } from "playwright";
 import styles from "../styles.js";
 const worker = await readFile(new URL("../worker.js", import.meta.url), "utf8");
 const homepage = await readFile(new URL("../index.html", import.meta.url), "utf8");
@@ -50,8 +50,9 @@ const server = createServer((req, res) => {
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const address = server.address();
 const base = "http://127.0.0.1:" + address.port;
-const browser = await chromium.launch({ headless: true });
 const violations = [];
+for (const [engineName, engine] of Object.entries({ chromium, firefox, webkit })) {
+const browser = await engine.launch({ headless: true });
 try {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     const page = await browser.newPage({ viewport });
@@ -101,8 +102,8 @@ try {
   assert.equal(adminStyles.inlineStyles, 0);
   assert.equal(adminStyles.inlineStyleBlocks, 0);
   assert.deepEqual(violations, []);
-  console.log(JSON.stringify({ status: "passed", viewports: ["1440x900", "390x844"], admin: adminStyles, cspViolations: violations.length }));
+  console.log(JSON.stringify({ status: "passed", engine: engineName, viewports: ["1440x900", "390x844"], admin: adminStyles, cspViolations: violations.length }));
 } finally {
   await browser.close();
-  await new Promise(resolve => server.close(resolve));
 }
+await new Promise(resolve => server.close(resolve));
