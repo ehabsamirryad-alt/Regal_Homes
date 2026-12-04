@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createHash, randomBytes } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { chromium } from "playwright";
+const base=(process.env.BASE_URL||"https://www.regalhomes.workers.dev").replace(/\/$/,"");
+const worker=await readFile(new URL("../worker.js",import.meta.url),"utf8");
+const results=[];
+async function test(name,fn){const t=Date.now();try{const details=await fn();results.push({name,passed:true,ms:Date.now()-t,details})}catch(e){results.push({name,passed:false,error:String(e?.stack||e).slice(0,1000)})}}
+// 1. Login throttling model; deliberately no real password submissions.
+await test("1 Login brute-force throttling (in-memory)",async()=>{let start=1000,count=0;const hit=now=>{if(now-start>=900000){start=now;count=0}count++;return count<=5};assert.deepEqual(Array.from({length:7},(_,i)=>hit(1000+i)),[true,true,true,true,true,false,false]);assert.equal(hit(901001),true);assert.match(worker,/rateLimit\("login:"\+ip,5,900000\)/);return{fiveAllowedThenBlocked:true,windowReset:true,realLoginAttempts:0}});
+// 2. MFA lockout model; no real MFA challenge is touched.
+await test("2 MFA challenge lockout (in-memory)",async()=>{let attempts=0,exists=true,sessions=0;const codes=[];for(let i=0;i<5;i++){attempts++;if(attempts>=5)exists=false;codes.push(exists?401:429)}assert.deepEqual(codes,[401,401,401,401,429]);assert.equal(exists,false);assert.equal(sessions,0);assert.match(worker,/if\(attempts>=5\).*DELETE FROM admin_mfa_challenges/s);return{responses:codes,challengeDeleted:!exists,sessionsCreated:sessions}});
+// 3. Session fixation/token handling invariants plus isolated token generation.
+await test("3 Session fixation and token handling",async()=>{const incoming="a".repeat(64),issued=randomBytes(32).toString("hex"),hash=s=>createHash("sha256").update(s).digest("hex");assert.notEqual(issued,incoming);assert.notEqual(hash(issued),issued);assert.match(worker,/crypto\.getRandomValues\(b\)/);assert.match(worker,/INSERT INTO admin_sessions\(token_hash,expires_at\)/);assert.match(worker,/SELECT expires_at FROM admin_sessions WHERE token_hash=\?/);assert.match(worker,/HttpOnly; Secure; SameSite=Strict/);return{freshToken:true,storedAsHash:true,cookieFlags:["HttpOnly","Secure","SameSite=Strict"],liveSessionsChanged:false}});
+// 4. Read-only production IDOR probes with a fabricated session.
+await test("4 IDOR / forged-session authorization",async()=>{const fake="c".repeat(64),urls=[base+"/api/admin/listings?limit=1",base+"/api/admin/listings/id-oracle-probe-000000",base+"/api/admin/security"],out=[];for(const url of urls){const r=await fetch(url,{headers:{cookie:"rh_session="+fake},redirect:"manual",signal:AbortSignal.timeout(12000)});out.push({path:new URL(url).pathname,status:r.status});assert.ok([401,403].includes(r.status),"unauthorized request not denied")}return{requests:out,productionWrites:0}});
+// 5. Inert reflected-XSS probe in Chromium.
+await test("5 Reflected XSS browser probe",async()=>{const browser=await chromium.launch({headless:true});try{const page=await browser.newPage();let dialogs=0;page.on("dialog",async d=>{dialogs++;await d.dismiss()});const payload="<svg onload=alert('REGAL_XSS_PROBE')>";const r=await page.goto(base+"/?security_probe="+encodeURIComponent(payload),{waitUntil:"domcontentloaded",timeout:20000});await page.waitForTimeout(350);const body=await page.locator("body").innerText();assert.equal(r.status(),200);assert.equal(dialogs,0);assert.equal(body.includes(payload),false);return{httpStatus:r.status(),dialogs,rawPayloadVisible:body.includes(payload),scope:"reflected query only; not stored-XSS proof"}}finally{await browser.close()}});
+// 6. Very low-volume health check, not a stress test.
+await test("6 Low-volume availability/performance",async()=>{const a=[];for(let b=0;b<4;b++){const g=await Promise.all(Array.from({length:3},async()=>{const t=Date.now(),r=await fetch(base+"/health",{signal:AbortSignal.timeout(10000)});await r.text();return{status:r.status,ms:Date.now()-t}}));a.push(...g)}assert.equal(a.length,12);assert.ok(a.every(x=>x.status===200));const s=a.map(x=>x.ms).sort((x,y)=>x-y);return{requests:12,concurrency:3,allHealthy:true,medianMs:s[6],maxMs:Math.max(...s),scope:"health endpoint only"}});
+// 7. Backup/restore mechanics on a disposable synthetic SQLite DB.
+await test("7 Synthetic SQLite backup and restore",async()=>{const py=`import sqlite3,tempfile,os,json
+d=tempfile.mkdtemp(prefix="regal-restore-sim-");src=os.path.join(d,"src.db");bak=os.path.join(d,"bak.db");dst=os.path.join(d,"dst.db")
+a=sqlite3.connect(src);a.execute("CREATE TABLE listings(id TEXT PRIMARY KEY,title TEXT,status TEXT)");a.executemany("INSERT INTO listings VALUES(?,?,?)",[("demo1","Synthetic one","published"),("demo2","Synthetic two","draft")]);a.commit()
+b=sqlite3.connect(bak);a.backup(b);b.close();a.close();c=sqlite3.connect(bak);r=sqlite3.connect(dst);c.backup(r);r.close();c.close()
+z=sqlite3.connect(dst);rows=z.execute("SELECT id,title,status FROM listings ORDER BY id").fetchall();integrity=z.execute("PRAGMA integrity_check").fetchone()[0];z.close();print(json.dumps({"count":len(rows),"integrity":integrity}))`;const p=spawnSync("python3",["-c",py],{encoding:"utf8",timeout:10000});assert.equal(p.status,0,p.stderr);const d=JSON.parse(p.stdout.trim());assert.equal(d.count,2);assert.equal(d.integrity,"ok");return{restoredRows:d.count,integrity:d.integrity,productionDatabaseUsed:false}});
+const failed=results.filter(x=>!x.passed);console.log(JSON.stringify({mode:"safe bounded simulations",checks:results.length,passed:results.length-failed.length,failed:failed.length,results},null,2));if(failed.length)process.exitCode=1;
