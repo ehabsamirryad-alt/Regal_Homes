@@ -43,6 +43,12 @@ jobs:
         run: node tests/security-static.mjs
       - name: Password migration simulation
         run: node --test tests/password-migration-simulation.mjs
+      - name: Install browser simulation dependencies
+        run: npm install --no-save --package-lock=false playwright
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Responsive CSS and CSP browser simulation
+        run: node tests/css-browser-simulation.mjs
   production-smoke:
     runs-on: ubuntu-latest
     steps:
