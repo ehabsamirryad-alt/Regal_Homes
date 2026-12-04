@@ -29,6 +29,12 @@ test("wrong password never produces a migration hash", async () => {
   const old = await legacyHash("correct-password-123", "d".repeat(64));
   assert.deepEqual(await verifyPasswordHash(old, "wrong-password"), { valid: false, upgradedHash: null });
 });
+test("PBKDF2 iteration counts above the Cloudflare Workers WebCrypto ceiling fail closed", async () => {
+  for (const iterations of [100001, 310000, 1000000]) {
+    const hash = "pbkdf2-sha256$" + iterations + "$" + "a".repeat(64) + "$" + "b".repeat(64);
+    assert.deepEqual(await verifyPasswordHash(hash, "some-password"), { valid: false, upgradedHash: null });
+  }
+});
 test("malformed, unsupported and out-of-range hashes fail closed", async () => {
   for (const hash of ["", "x:y", "pbkdf2-sha256$9999999$" + "a".repeat(64) + "$" + "b".repeat(64), "pbkdf2-sha256$1000$" + "a".repeat(64) + "$" + "b".repeat(64)]) {
     assert.deepEqual(await verifyPasswordHash(hash, "some-password"), { valid: false, upgradedHash: null });
