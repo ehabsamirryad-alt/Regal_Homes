@@ -36,7 +36,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: regal-homes-security-audit
+  group: regal-homes-security-audit-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   static-audit:
@@ -62,6 +62,10 @@ jobs:
         run: npx playwright install --with-deps chromium firefox webkit
       - name: Responsive CSS and CSP browser simulation
         run: node tests/css-browser-simulation.mjs
+      - name: Seven safe advanced security simulations
+        env:
+          BASE_URL: https://www.regalhomes.workers.dev
+        run: node tests/advanced-security-simulations.mjs
   production-smoke:
     runs-on: ubuntu-latest
     steps:
