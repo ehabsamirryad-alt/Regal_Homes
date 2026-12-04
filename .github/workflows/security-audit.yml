@@ -31,6 +31,8 @@ jobs:
           node-version: "20"
       - name: Static source guardrails
         run: node tests/security-static.mjs
+      - name: Password migration simulation
+        run: node --test tests/password-migration-simulation.mjs
   production-smoke:
     runs-on: ubuntu-latest
     steps:
