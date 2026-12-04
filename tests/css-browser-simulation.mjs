@@ -83,6 +83,8 @@ try {
   await adminPage.goto(base + "/admin", { waitUntil: "domcontentloaded" });
   await adminPage.locator('link[href*="admin=1"]').evaluate(el => el.sheet || new Promise((resolve, reject) => { el.addEventListener("load", resolve, { once: true }); el.addEventListener("error", reject, { once: true }); }));
   const adminStyles = await adminPage.evaluate(() => {
+    // Reveal the authenticated admin workspace for layout measurement; auth gating is tested separately.
+    document.querySelector("#app")?.classList.remove("hide");
     const title = document.querySelector("#f textarea[name=title]");
     const description = document.querySelector("#f textarea[name=description]");
     const stats = document.createElement("div"); stats.className = "security-grid-stats"; document.body.append(stats);
