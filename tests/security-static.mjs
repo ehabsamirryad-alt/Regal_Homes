@@ -19,7 +19,8 @@ test("No wildcard CORS response",!/access-control-allow-origin["']?\s*:\s*["']\*
 test("CSP script policy uses a request nonce, not unsafe-inline",/script-src 'self' 'nonce-"\+cspNonce\+"/.test(s)&&!/script-src[^;]*'unsafe-inline'/.test(s)&&/script-src-attr 'none'/.test(s));
 test("Both HTML pages nonce their scripts",s.includes("ADMIN.replace(/<script")&&s.includes("const html=PAGE.replace")&&s.includes("cspNonce"));
 test("Static HTML uses no inline event attributes",!/onclick=\\?"/i.test(s)&&!/oninput=\\?"/i.test(s));
-test("Long public searches are rejected before D1",/rawQ\.length>80/.test(s));
+test("Long public searches are rejected before D1",/rawQ\.length>100/.test(s));
+test("Public search uses literal substring matching",/instr\(lower\(COALESCE\(title/.test(s)&&/instr\(lower\(COALESCE\(description/.test(s)&&!/title LIKE \?/.test(s));
 test("Public listings route catches runtime failures",/public_listings_error/.test(s)&&/تعذر تحميل الإعلانات حالياً/.test(s));
 const warnings=[];
 if(/style-src[^;]*'unsafe-inline'/.test(s))warnings.push("Inline styles remain allowed; this is limited to CSS. Consider externalizing styles later.");
