@@ -2,15 +2,17 @@
 
 ## Current controls
 - Cloudflare Worker is deployed with Workers Observability enabled and full invocation-log sampling.
-- Responses include CSP with a per-response nonce for scripts, `script-src-attr 'none'`, HSTS, nosniff, frame denial, Referrer-Policy, and Permissions-Policy.
+- Responses include CSP with a per-response nonce for scripts, `script-src-attr 'none'`, `style-src-attr 'none'`, same-origin external stylesheets, HSTS, nosniff, frame denial, Referrer-Policy, and Permissions-Policy.
 - Static homepage/admin HTML no longer uses inline event-handler attributes; delegated event listeners preserve the controls.
 - Admin routes validate server-side sessions. Session cookies are HttpOnly, Secure, and SameSite=Strict.
 - Mutating API requests require same-origin Origin, reject cross-site fetches, require JSON, and enforce a payload-size limit.
-- Login/setup and admin writes have rate limits. Password hashes use versioned PBKDF2-HMAC-SHA256 with 310,000 iterations for new setups; legacy 100,000-iteration hashes remain verifiable and are upgraded after a successful login.
+- Login/setup and admin writes have rate limits. Password hashes use a shared PBKDF2-HMAC-SHA256 helper with 310,000 iterations for new setups; legacy 100,000-iteration hashes remain verifiable. Successful legacy login attempts use compare-and-swap persistence, read-after-write verification, and explicit security audit events.
 - D1 queries use bound parameters. Public search is limited to 100 characters; longer inputs receive HTTP 400. Unexpected listing-query failures are logged and return a controlled JSON error.
 
 ## Layered tests
-- `tests/security-static.mjs`: static guardrails for route authorization, CSRF, cookie flags, CSP nonces, password-hash migration, and unsafe code patterns.
+- `tests/security-static.mjs`: static guardrails for route authorization, CSRF, cookie flags, CSP nonces, password-hash migration, external CSS, and unsafe code patterns.
+- `tests/password-migration-simulation.mjs`: simulations for legacy/new hash verification, wrong passwords, malformed hashes, migration persistence, and concurrent updates.
+- `tests/css-browser-simulation.mjs`: Chromium responsive layout and strict-CSP simulation for desktop/mobile homepage and admin styles.
 - `tests/security-smoke.mjs`: five levels of non-destructive production checks, from basic availability through advanced anonymous-access and input validation.
 - `.github/workflows/security-audit.yml`: runs all five levels on relevant source changes and weekly; manually dispatched runs may choose a level.
 - Workers Logs are enabled in Cloudflare to aid diagnosis of runtime exceptions.
@@ -18,15 +20,15 @@
 These checks are not a complete penetration test and do not justify a numerical security percentage. A clean run means only that the listed checks passed at that time.
 
 ## Remaining hardening
-- Inline CSS remains allowed by `style-src 'unsafe-inline'` to preserve current page styling. Externalize inline styles before removing that allowance.
-- Verify the live admin login once after deployment. A successful login upgrades a legacy hash automatically; no password reset is required.
+- The proposed hardening branch externalizes homepage and admin styles into a same-origin CSS endpoint and removes inline style tags, style attributes, and CSSOM style mutations. Production remains on the previous policy until the pull request is tested and merged.
+- After the hardening branch is deployed, verify a live admin login and confirm the `admin_password_hash_upgraded` audit event and versioned hash format. No password reset is required.
 - Review Cloudflare Workers Logs after the long-search regression test and investigate any logged `public_listings_error` event.
 - `CLOUDFLARE_API_TOKEN` is now configured as a GitHub Actions repository secret. The latest deployment workflow completed successfully and deployed the Worker to Cloudflare.
 
 ## Secrets and data backups
 - Keep `RESEND_API_KEY` only as a Cloudflare Worker secret.
 - Keep `CLOUDFLARE_API_TOKEN` only in GitHub Actions repository secrets, with least-privilege Workers deployment permissions. The configured token was verified by a successful deployment.
-- The repository contains the D1 schema, not production property records, visitor logs, password hashes, sessions, or security logs. A full D1 SQL export was generated on 2026-12-04; the temporary signed download URL is valid for one hour. This export has not yet been encrypted or restoration-tested. Maintain a separately encrypted copy and test restoration before relying on it.
+- The repository contains the D1 schema, not production property records, visitor logs, password hashes, sessions, or security logs. A fresh D1 SQL export was generated on 2026-12-04, but its bytes could not be retrieved into the build environment; it has not been encrypted or restoration-tested. Do not treat it as a verified recovery copy.
 - Do not commit credentials, API keys, password hashes, session tokens, visitor/IP logs, or raw security logs.
 
 ## Verified production run (2026-12-04)
