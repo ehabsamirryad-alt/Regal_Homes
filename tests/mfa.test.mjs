@@ -1,7 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { webcrypto } from "node:crypto";
-globalThis.crypto = webcrypto;
 import { base32Encode, createTotpSecret, totpAt, verifyTotp, encryptTotpSecret, decryptTotpSecret, createRecoveryCodes, hashRecoveryCode, totpUri } from "../mfa.js";
 
 test("RFC 6238 TOTP uses six digit codes", async () => {
