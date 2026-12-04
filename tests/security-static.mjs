@@ -28,7 +28,7 @@ const pageStart=s.indexOf("const PAGE = "),pageEnd=s.indexOf(";\n",pageStart),ad
 const pageHtml=pageStart>=0&&pageEnd>pageStart?JSON.parse(s.slice(pageStart+13,pageEnd)):"",adminHtml=adminStart>=0&&adminEnd>adminStart?JSON.parse(s.slice(adminStart+14,adminEnd)):"";
 test("Homepage and admin contain no inline style tags or attributes",!/<style\b/i.test(pageHtml+adminHtml)&&!/\sstyle\s*=/i.test(pageHtml+adminHtml));
 test("Homepage and admin preserve class-based dynamic UI styling",pageHtml.includes("is-filtered-out")&&adminHtml.includes("security-grid-stats")&&adminHtml.includes("is-active"));
-test("No CSSOM inline style mutations remain in served HTML scripts",!/(?:\.style\.(?:cssText|display|opacity|outline|outlineOffset|overflowWrap)\s*=)/.test(pageHtml+adminHtml));
+test("No CSSOM inline style mutations remain in Worker code",!/(?:\.style\.(?:cssText|display|opacity|outline|outlineOffset|overflowWrap)\s*=)/.test(s));
 test("Separate public and admin stylesheets are available",/public:/.test(stylesSource)&&/admin:/.test(stylesSource));
 const warnings=[];
 if(/style-src[^;]*'unsafe-inline'/.test(s))warnings.push("Inline styles remain allowed; this is limited to CSS. Consider externalizing styles later.");
