@@ -1,5 +1,14 @@
 name: REGAL HOMES layered security checks
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "worker.js"
+      - "passwords.js"
+      - "styles.js"
+      - "index.html"
+      - "tests/**"
+      - ".github/workflows/security-audit.yml"
   push:
     branches: [main]
     paths:
