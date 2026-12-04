@@ -48,6 +48,7 @@ test("Admin UI exposes Microsoft Authenticator enrollment, verification and reco
 test("Legacy password login remains compatible before MFA migration while enabled MFA fails closed on missing schema",s.includes("catch(mfaSchemaError){if(env.MFA_ENCRYPTION_KEY)")&&s.includes("نظام التحقق الإضافي غير متاح مؤقتاً"));
 test("MFA status handles an unapplied migration without breaking the admin page",s.includes("available:false,setupAvailable:false,enabled:false"));
 test("MFA disable requires rate limiting, password re-authentication and a fresh TOTP",s.includes('rateLimit("mfa-disable:')&&s.includes("mfaDisablePassword")&&s.includes("رمز المصادقة الحالي غير صحيح"));
+test("Scheduled maintenance removes expired MFA challenges and pending enrollments",s.includes("DELETE FROM admin_mfa_challenges WHERE expires_at<?")&&s.includes("DELETE FROM admin_mfa_enrollments WHERE expires_at<?"));
 const warnings=[];
 if(/style-src[^;]*'unsafe-inline'/.test(s))warnings.push("Inline styles remain allowed; this is limited to CSS. Consider externalizing styles later.");
 const iterations=[...s.matchAll(/iterations\s*:\s*(\d+)/g)].map(x=>Number(x[1]));if(iterations.some(x=>x>100000))warnings.push("A PBKDF2 derivation exceeds the Cloudflare Workers WebCrypto limit of 100,000 iterations.");
