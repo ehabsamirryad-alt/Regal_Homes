@@ -59,7 +59,7 @@ jobs:
       - name: Install browser simulation dependencies
         run: npm install --no-save --package-lock=false playwright
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium firefox webkit
       - name: Responsive CSS and CSP browser simulation
         run: node tests/css-browser-simulation.mjs
   production-smoke:
