@@ -1,31 +1,30 @@
 # Security operations
 
-## Secrets and sensitive data
-- Never commit production credentials, API keys, passwords, password hashes, session cookies/tokens, visitor/IP logs, or raw security logs.
-- Keep `RESEND_API_KEY` in Cloudflare Worker secrets.
-- Keep `CLOUDFLARE_API_TOKEN` only in GitHub Actions repository secrets, scoped to Worker deployment.
-- D1 schema is versioned here; production data is deliberately excluded.
+## Current controls
+- Cloudflare Worker is deployed with Workers Observability enabled and full invocation-log sampling.
+- Responses include CSP with a per-response nonce for scripts, `script-src-attr 'none'`, HSTS, nosniff, frame denial, Referrer-Policy, and Permissions-Policy.
+- Static homepage/admin HTML no longer uses inline event-handler attributes; delegated event listeners preserve the controls.
+- Admin routes validate server-side sessions. Session cookies are HttpOnly, Secure, and SameSite=Strict.
+- Mutating API requests require same-origin Origin, reject cross-site fetches, require JSON, and enforce a payload-size limit.
+- Login/setup and admin writes have rate limits. Password hashes use versioned PBKDF2-HMAC-SHA256 with 310,000 iterations for new setups; legacy 100,000-iteration hashes remain verifiable and are upgraded after a successful login.
+- D1 queries use bound parameters. Public search is limited to 80 characters; longer inputs receive HTTP 400. Unexpected listing-query failures are logged and return a controlled JSON error.
 
-## Admin application
-- The live admin implementation is in `worker.js`; `admin-template.html` is a sanitized visual reference only.
-- Admin API routes must validate the server-side session.
-- Mutating requests must pass same-origin and JSON content-type checks.
-- Session cookies should remain HttpOnly, Secure, and SameSite=Strict.
-- Never test login brute force against production.
+## Layered tests
+- `tests/security-static.mjs`: static guardrails for route authorization, CSRF, cookie flags, CSP nonces, password-hash migration, and unsafe code patterns.
+- `tests/security-smoke.mjs`: five levels of non-destructive production checks, from basic availability through advanced anonymous-access and input validation.
+- `.github/workflows/security-audit.yml`: runs all five levels on relevant source changes and weekly; manually dispatched runs may choose a level.
+- Workers Logs are enabled in Cloudflare to aid diagnosis of runtime exceptions.
 
-## Layered security testing
-Use `tests/security-smoke.mjs` levels 1–5 and `tests/security-static.mjs`. These are non-destructive checks; the highest level still is not a complete penetration test.
-GitHub Actions runs static checks and scheduled low-to-medium production checks. Manually dispatch level 5 for the full safe suite.
+These checks are not a complete penetration test and do not justify a numerical security percentage. A clean run means only that the listed checks passed at that time.
 
-## Important limits
-- A security score such as 90–95% cannot be objectively claimed from source inspection or smoke tests alone.
-- Do not run destructive SQL injection, XSS, password guessing, or state-changing tests against production.
-- The scheduled security monitor is heuristic monitoring, not a guarantee against every bot or attack.
-- Production D1 data is not backed up by the schema file; maintain a separate encrypted export and verify restoration.
+## Remaining hardening
+- Inline CSS remains allowed by `style-src 'unsafe-inline'` to preserve current page styling. Externalize inline styles before removing that allowance.
+- Verify the live admin login once after deployment. A successful login upgrades a legacy hash automatically; no password reset is required.
+- Review Cloudflare Workers Logs after the long-search regression test and investigate any logged `public_listings_error` event.
+- Verify the GitHub Actions Cloudflare deployment secret separately; direct deployment through the connected Cloudflare account has already been performed.
 
-## Findings from the first live automated run (2026-12-04)
-- Static guardrails: 12/12 passed.
-- Production smoke: the first level-3 run passed the homepage, admin-shell, health, robots, anonymous admin-read denial, public status shape, SQLi-shaped search, XSS-shaped search, and pagination checks.
-- One long-search probe returned a Cloudflare Worker exception (HTTP 500) and the error response did not carry the Worker security headers. Treat this as unresolved until reproduced and diagnosed; do not mark the suite fully green.
-- Static review warnings: CSP currently includes `'unsafe-inline'`, and the existing PBKDF2 configuration uses 100,000 iterations. Plan a nonce/hash CSP migration and a versioned password-hash upgrade that keeps existing admin access working.
-- Level 4 and level 5 production checks have not yet been confirmed successful.
+## Secrets and data backups
+- Keep `RESEND_API_KEY` only as a Cloudflare Worker secret.
+- Keep `CLOUDFLARE_API_TOKEN` only in GitHub Actions repository secrets, with least-privilege Workers deployment permissions.
+- The repository contains the D1 schema, not production property records, visitor logs, password hashes, sessions, or security logs. Maintain a separate encrypted D1 export and test restoration.
+- Do not commit credentials, API keys, password hashes, session tokens, visitor/IP logs, or raw security logs.
