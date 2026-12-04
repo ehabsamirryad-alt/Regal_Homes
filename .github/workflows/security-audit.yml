@@ -7,10 +7,11 @@ on:
       - "passwords.js"
       - "styles.js"
       - "index.html"
+      - "package.json"
       - "tests/**"
       - ".github/workflows/security-audit.yml"
   push:
-    branches: [main]
+    branches: [main, "security/**"]
     paths:
       - "worker.js"
       - "tests/**"
