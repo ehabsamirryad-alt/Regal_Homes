@@ -1,4 +1,5 @@
 name: Deploy REGAL HOMES Worker
+# Keep production deployment workflow active after the PBKDF2 compatibility fix.
 
 on:
   push:
