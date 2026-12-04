@@ -34,6 +34,16 @@ test("Homepage and admin contain no inline style tags or attributes",!/<style\b/
 test("Homepage and admin preserve class-based dynamic UI styling",pageHtml.includes("is-filtered-out")&&adminHtml.includes("security-grid-stats")&&adminHtml.includes("is-active"));
 test("No CSSOM inline style mutations remain in Worker code",!/(?:\.style\.(?:cssText|display|opacity|outline|outlineOffset|overflowWrap)\s*=)/.test(s));
 test("Separate public and admin stylesheets are available",/public:/.test(stylesSource)&&/admin:/.test(stylesSource));
+test("Admin login requires MFA challenge before creating a session when MFA is enabled",s.includes("mfaRequired:true")&&s.indexOf("mfaRequired:true")<s.indexOf('loginStage="trusted_device"')&&s.includes("rh_mfa_challenge="));
+test("MFA verification is a separate endpoint and only then creates an admin session",s.includes('/api/admin/mfa/verify')&&s.includes('INSERT INTO admin_sessions(token_hash,expires_at)')&&s.includes("login_success_mfa_totp"));
+test("MFA TOTP replay prevention uses an atomic conditional D1 update",s.includes("last_totp_counter<? AND secret_ciphertext=?"));
+test("Recovery codes are consumed once with a conditional update",s.includes("UPDATE admin_mfa_recovery_codes SET used_at=? WHERE code_hash=? AND used_at IS NULL"));
+test("MFA secrets are encrypted at rest and fail closed without the encryption key",s.includes("encryptTotpSecret")&&s.includes("decryptTotpSecret")&&s.includes("if(!env.MFA_ENCRYPTION_KEY)"));
+test("MFA enrollment is staged and expires before activation",s.includes("admin_mfa_enrollments")&&s.includes("now+600000")&&s.includes("mfa_enabled"));
+test("MFA enrollment and disable require password re-authentication",s.includes("setupBody.password")&&s.includes("b.password")&&s.includes("mfaSetupPassword")&&s.includes("mfaDisablePassword"));
+test("MFA challenge is rate limited and capped at five attempts",s.includes('rateLimit("mfa-verify:"+ip,5,300000)')&&s.includes("attempts>=5"));
+test("Trusted device issuance after MFA happens only after successful second-factor verification",s.includes("const deviceCookie=await ensureTrustedDevice()")&&s.indexOf("const deviceCookie=await ensureTrustedDevice()")>s.indexOf("if(!verified)"));
+test("Admin UI exposes Microsoft Authenticator enrollment, verification and recovery codes",s.includes("mfaChallenge")&&s.includes("startMfaEnrollment")&&s.includes("mfaRecoveryCodes")&&s.includes("REGAL HOMES – Admin"));
 const warnings=[];
 if(/style-src[^;]*'unsafe-inline'/.test(s))warnings.push("Inline styles remain allowed; this is limited to CSS. Consider externalizing styles later.");
 const iterations=[...s.matchAll(/iterations\s*:\s*(\d+)/g)].map(x=>Number(x[1]));if(iterations.some(x=>x>100000))warnings.push("A PBKDF2 derivation exceeds the Cloudflare Workers WebCrypto limit of 100,000 iterations.");
