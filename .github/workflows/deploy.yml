@@ -6,6 +6,9 @@ on:
     paths:
       - "index.html"
       - "worker.js"
+      - "passwords.js"
+      - "styles.js"
+      - "package.json"
       - "wrangler.toml"
       - "scripts/sync-homepage.mjs"
       - ".github/workflows/deploy.yml"
