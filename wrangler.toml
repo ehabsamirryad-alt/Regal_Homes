@@ -15,3 +15,7 @@ database_id = "5822c8df-b109-411d-9832-e8ddfaab24cf"
 
 [triggers]
 crons = ["* * * * *"]
+
+[observability]
+enabled = true
+head_sampling_rate = 1
