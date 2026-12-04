@@ -10,18 +10,18 @@ async function legacyHash(password, salt) {
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: encoder.encode(salt), iterations: 100000, hash: "SHA-256" }, key, 256);
   return salt + ":" + hex(bits);
 }
-test("new password hashes use PBKDF2-SHA256 with 310k rounds and random salt", async () => {
+test("new password hashes use PBKDF2-SHA256 with 100k rounds (Cloudflare Workers WebCrypto limit) and random salt", async () => {
   const a = await createPasswordHash("correct horse battery", "a".repeat(64));
   const b = await createPasswordHash("correct horse battery", "b".repeat(64));
-  assert.match(a, /^pbkdf2-sha256\$310000\$/);
+  assert.match(a, /^pbkdf2-sha256\$100000\$/);
   assert.notEqual(a, b);
   assert.deepEqual(await verifyPasswordHash(a, "correct horse battery"), { valid: true, upgradedHash: null });
 });
-test("legacy 100k hash verifies and returns a fresh 310k replacement", async () => {
+test("legacy 100k hash verifies and returns a fresh 100k replacement", async () => {
   const old = await legacyHash("legacy-password-123", "c".repeat(64));
   const result = await verifyPasswordHash(old, "legacy-password-123");
   assert.equal(result.valid, true);
-  assert.match(result.upgradedHash, /^pbkdf2-sha256\$310000\$/);
+  assert.match(result.upgradedHash, /^pbkdf2-sha256\$100000\$/);
   assert.equal((await verifyPasswordHash(result.upgradedHash, "legacy-password-123")).valid, true);
   assert.equal((await verifyPasswordHash(result.upgradedHash, "wrong-password")).valid, false);
 });
