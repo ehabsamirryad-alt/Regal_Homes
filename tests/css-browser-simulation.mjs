@@ -65,12 +65,22 @@ try {
       listingDisplay: getComputedStyle(document.querySelector(".listing-grid")).display,
       emptyDisplay: getComputedStyle(document.querySelector(".empty-state")).display,
       gridColumns: getComputedStyle(document.querySelector(".listing-grid")).gridTemplateColumns,
-      cssLink: !!document.querySelector('link[href*="/assets/regal.css"]')
+      cssLink: !!document.querySelector('link[href*="/assets/regal.css"]'),
+      language: (() => { const el=document.querySelector("#regal-language-toggle"); const r=el.getBoundingClientRect(); const s=getComputedStyle(el); return {left:r.left,right:r.right,bottom:innerHeight-r.bottom,position:s.position,visibility:s.visibility,display:s.display}; })(),
+      whatsapp: (() => { const el=document.querySelector(".whatsapp-float"); const r=el.getBoundingClientRect(); const s=getComputedStyle(el); return {left:r.left,right:r.right,bottom:innerHeight-r.bottom,position:s.position,visibility:s.visibility,display:s.display}; })()
     }));
     assert.equal(home.heroDisplay, "block");
     assert.equal(home.listingDisplay, "grid");
     assert.equal(home.emptyDisplay, "none");
     assert.equal(home.cssLink, true);
+    assert.equal(home.language.position, "fixed");
+    assert.equal(home.whatsapp.position, "fixed");
+    assert.ok(home.language.visibility !== "hidden" && home.language.display !== "none");
+    assert.ok(home.whatsapp.visibility !== "hidden" && home.whatsapp.display !== "none");
+    assert.ok(home.language.left >= 0 && home.language.right < viewport.width / 2, "language toggle stays on the left");
+    assert.ok(home.whatsapp.left > viewport.width / 2 && home.whatsapp.right <= viewport.width, "WhatsApp stays on the right");
+    assert.ok(home.language.right < home.whatsapp.left, "floating controls do not overlap");
+    assert.ok(Math.abs(home.language.bottom - home.whatsapp.bottom) <= 2, "floating controls share a bottom alignment");
     await page.evaluate(() => document.querySelector(".empty-state").classList.add("is-visible"));
     assert.equal(await page.locator(".empty-state").evaluate(el => getComputedStyle(el).display), "block");
     await page.evaluate(() => document.querySelector(".links")?.classList.add("menu-open"));
