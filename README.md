@@ -20,7 +20,7 @@ Homepage edits belong in `index.html`; the sync workflow copies it into `worker.
 This repository contains the D1 schema, not a full export of production data. Property records and security logs require a separate encrypted backup/export process stored outside Git history. Do not commit database exports, personal data, password hashes, session tokens, or security logs.
 
 ## Security controls
-The Worker uses per-response CSP script nonces, no inline HTML event handlers, strict session cookies, same-origin JSON mutation checks, request size limits, rate limiting, bound D1 parameters, and versioned PBKDF2 hashes. Legacy password hashes are upgraded after successful login. Public search input is limited to 80 characters and runtime failures are logged.
+The Worker uses per-response CSP script nonces, no inline HTML event handlers, strict session cookies, same-origin JSON mutation checks, request size limits, rate limiting, bound D1 parameters, and versioned PBKDF2 hashes. Legacy password hashes are upgraded after successful login. Public search input is limited to 100 characters and runtime failures are logged.
 
 ## Security test levels
 Run from the repository root:
