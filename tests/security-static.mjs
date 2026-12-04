@@ -24,8 +24,8 @@ test("Public search uses literal substring matching",/instr\(lower\(COALESCE\(ti
 test("Public listings route catches runtime failures",/public_listings_error/.test(s)&&/تعذر تحميل الإعلانات حالياً/.test(s));
 test("Styles are served from the same-origin CSS endpoint",/p==="\/assets\/regal\.css"/.test(s)&&/import siteStyles from "\.\/styles\.js"/.test(s));
 test("CSP blocks all inline CSS",/style-src 'self' https:\/\/fonts\.googleapis\.com; style-src-attr 'none'/.test(s)&&!/style-src[^;]*'unsafe-inline'/.test(s));
-const pageMatch=s.match(/const PAGE = ("(?:\\\\.|[^"\\\\])*");/),adminMatch=s.match(/const ADMIN = ("(?:\\\\.|[^"\\\\])*");/);
-const pageHtml=pageMatch?JSON.parse(pageMatch[1]):"",adminHtml=adminMatch?JSON.parse(adminMatch[1]):"";
+const pageStart=s.indexOf("const PAGE = "),pageEnd=s.indexOf(";\\n",pageStart),adminStart=s.indexOf("const ADMIN = "),adminEnd=s.indexOf(";\\n",adminStart);
+const pageHtml=pageStart>=0&&pageEnd>pageStart?JSON.parse(s.slice(pageStart+13,pageEnd)):"",adminHtml=adminStart>=0&&adminEnd>adminStart?JSON.parse(s.slice(adminStart+14,adminEnd)):"";
 test("Homepage and admin contain no inline style tags or attributes",!/<style\\b/i.test(pageHtml+adminHtml)&&!/\\sstyle\\s*=/i.test(pageHtml+adminHtml));
 test("Homepage and admin preserve class-based dynamic UI styling",pageHtml.includes("is-filtered-out")&&adminHtml.includes("security-grid-stats")&&adminHtml.includes("is-active"));
 test("No CSSOM inline style mutations remain in served HTML scripts",!/(?:\\.style\\.(?:cssText|display|opacity|outline|outlineOffset|overflowWrap)\\s*=)/.test(pageHtml+adminHtml));
