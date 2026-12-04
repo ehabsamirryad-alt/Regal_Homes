@@ -42,7 +42,8 @@ test("MFA secrets are encrypted at rest and fail closed without the encryption k
 test("MFA enrollment is staged and expires before activation",s.includes("admin_mfa_enrollments")&&s.includes("now+600000")&&s.includes("mfa_enabled"));
 test("MFA enrollment and disable require password re-authentication",s.includes("setupBody.password")&&s.includes("b.password")&&s.includes("mfaSetupPassword")&&s.includes("mfaDisablePassword"));
 test("MFA challenge is rate limited and capped at five attempts",s.includes('rateLimit("mfa-verify:"+ip,5,300000)')&&s.includes("attempts>=5"));
-test("Trusted device issuance after MFA happens only after successful second-factor verification",s.includes("const deviceCookie=await ensureTrustedDevice()")&&s.indexOf("const deviceCookie=await ensureTrustedDevice()")>s.indexOf("if(!verified)"));
+const mfaVerifyStart=s.indexOf('if(p==="/api/admin/mfa/verify"'),mfaVerifyEnd=s.indexOf('if(p==="/api/admin/mfa/status"',mfaVerifyStart),mfaVerifySource=s.slice(mfaVerifyStart,mfaVerifyEnd);
+test("Trusted device issuance after MFA happens only after successful second-factor verification",mfaVerifySource.includes("const deviceCookie=await ensureTrustedDevice()")&&mfaVerifySource.indexOf("if(!verified)")<mfaVerifySource.indexOf("const deviceCookie=await ensureTrustedDevice()"));
 test("Admin UI exposes Microsoft Authenticator enrollment, verification and recovery codes",s.includes("mfaChallenge")&&s.includes("startMfaEnrollment")&&s.includes("mfaRecoveryCodes")&&s.includes("REGAL HOMES – Admin"));
 const warnings=[];
 if(/style-src[^;]*'unsafe-inline'/.test(s))warnings.push("Inline styles remain allowed; this is limited to CSS. Consider externalizing styles later.");
