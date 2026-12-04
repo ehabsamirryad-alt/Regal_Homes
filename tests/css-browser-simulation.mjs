@@ -54,7 +54,7 @@ const violations = [];
 for (const [engineName, engine] of Object.entries({ chromium, firefox, webkit })) {
 const browser = await engine.launch({ headless: true });
 try {
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  for (const viewport of [{ width: 320, height: 740 }, { width: 360, height: 800 }, { width: 390, height: 844 }, { width: 430, height: 932 }, { width: 768, height: 1024 }, { width: 1024, height: 768 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }]) {
     const page = await browser.newPage({ viewport });
     page.on("pageerror", error => { throw error; });
     page.on("console", msg => { if (msg.type() === "error" && /Content Security Policy|Refused to apply inline style/.test(msg.text())) violations.push(msg.text()); });
@@ -85,6 +85,14 @@ try {
     assert.equal(await page.locator(".empty-state").evaluate(el => getComputedStyle(el).display), "block");
     await page.evaluate(() => document.querySelector(".links")?.classList.add("menu-open"));
     if (viewport.width <= 600) assert.equal(await page.locator(".links").evaluate(el => getComputedStyle(el).display), "flex");
+    const langButton = page.locator("#regal-language-toggle");
+    await langButton.click();
+    assert.equal(await page.locator("html").getAttribute("lang"), "en");
+    assert.equal(await langButton.textContent(), "عربي");
+    await langButton.click();
+    assert.equal(await page.locator("html").getAttribute("lang"), "ar");
+    assert.equal(await langButton.textContent(), "EN");
+    assert.ok(home.language.bottom >= 0 && home.whatsapp.bottom >= 0, "floating controls remain within viewport vertically");
     await page.close();
   }
   const adminPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -112,7 +120,7 @@ try {
   assert.equal(adminStyles.inlineStyles, 0);
   assert.equal(adminStyles.inlineStyleBlocks, 0);
   assert.deepEqual(violations, []);
-  console.log(JSON.stringify({ status: "passed", engine: engineName, viewports: ["1440x900", "390x844"], admin: adminStyles, cspViolations: violations.length }));
+  console.log(JSON.stringify({ status: "passed", engine: engineName, viewports: ["320x740","360x800","390x844","430x932","768x1024","1024x768","1440x900","1920x1080"], admin: adminStyles, cspViolations: violations.length }));
 } finally {
   await browser.close();
 }
