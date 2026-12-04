@@ -2,7 +2,7 @@
 // Keep this at the platform-supported ceiling so production login can verify hashes.
 const ITERATIONS = 100000;
 const MIN_ITERATIONS = 100000;
-const MAX_ITERATIONS = 1000000;
+const MAX_ITERATIONS = 100000;
 const encoder = new TextEncoder();
 const toHex = (buffer) => Array.from(new Uint8Array(buffer), byte => byte.toString(16).padStart(2, "0")).join("");
 const equalHex = (left, right) => {
