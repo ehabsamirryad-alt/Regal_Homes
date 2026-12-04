@@ -39,6 +39,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - name: JavaScript syntax validation
+        run: node --check worker.js && node --check passwords.js && node --check styles.js && node --check tests/security-static.mjs && node --check tests/password-migration-simulation.mjs && node --check tests/css-browser-simulation.mjs
       - name: Static source guardrails
         run: node tests/security-static.mjs
       - name: Password migration simulation
