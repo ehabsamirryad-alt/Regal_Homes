@@ -16,7 +16,7 @@ const withNonce = html => html.replace(/<script(?=[\s>])/gi, '<script nonce="' +
 const server = createServer((req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
   const headers = {
-    "content-security-policy": "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'nonce-" + nonce + "'; style-src 'self' https://fonts.googleapis.com; style-src-attr 'none'; img-src 'self' data: blob: https:; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self';",
+    "content-security-policy": "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'nonce-" + nonce + "' https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' https://fonts.googleapis.com; style-src-attr 'none'; img-src 'self' data: blob: https:; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' https://www.google-analytics.com https://region1.google-analytics.com https://analytics.google.com https://www.googletagmanager.com;",
     "x-content-type-options": "nosniff"
   };
   if (url.pathname === "/assets/regal.css") {
