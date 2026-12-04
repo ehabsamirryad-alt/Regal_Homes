@@ -13,6 +13,8 @@ const match = name => {
 const admin = match("ADMIN");
 const nonce = "regal-css-simulation-nonce";
 const withNonce = html => html.replace(/<script(?=[\s>])/gi, '<script nonce="' + nonce + '"');
+let enrollStartCalls = 0;
+let lastEnrollPassword = "";
 const server = createServer((req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
   const headers = {
@@ -36,7 +38,23 @@ const server = createServer((req, res) => {
   }
   if (url.pathname === "/api/admin/status") {
     res.writeHead(200, { ...headers, "content-type": "application/json" });
-    res.end(JSON.stringify({ configured: true, loggedIn: false }));
+    res.end(JSON.stringify({ configured: true, loggedIn: true }));
+    return;
+  }
+  if (url.pathname === "/api/admin/mfa/status") {
+    res.writeHead(200, { ...headers, "content-type": "application/json" });
+    res.end(JSON.stringify({ available: true, enabled: false, setupAvailable: true }));
+    return;
+  }
+  if (url.pathname === "/api/admin/mfa/enroll/start" && req.method === "POST") {
+    let body = "";
+    req.on("data", chunk => { body += chunk; });
+    req.on("end", () => {
+      enrollStartCalls++;
+      try { lastEnrollPassword = JSON.parse(body).password || ""; } catch { lastEnrollPassword = ""; }
+      res.writeHead(200, { ...headers, "content-type": "application/json" });
+      res.end(JSON.stringify({ secret: "TEST-ONLY-SECRET", uri: "otpauth://totp/REGAL%20HOMES%20Admin?secret=TESTONLY" }));
+    });
     return;
   }
   if (url.pathname.startsWith("/api/")) {
@@ -100,8 +118,15 @@ try {
   assert.equal(adminStyles.statsDisplay, "grid");
   assert.equal(adminStyles.inlineStyles, 0);
   assert.equal(adminStyles.inlineStyleBlocks, 0);
+  await adminPage.locator("#mfaDisabledControls").waitFor({ state: "visible" });
+  await adminPage.locator("#mfaSetupPassword").fill("browser-test-password");
+  await adminPage.locator("#mfaStartButton").click();
+  await adminPage.locator("#mfaEnrollBox").waitFor({ state: "visible" });
+  assert.equal(await adminPage.locator("#mfaSecret").textContent(), "TEST-ONLY-SECRET");
+  assert.equal(enrollStartCalls, 1, "MFA enrollment click must call the start API exactly once");
+  assert.equal(lastEnrollPassword, "browser-test-password", "MFA enrollment must submit the password field");
   assert.deepEqual(violations, []);
-  console.log(JSON.stringify({ status: "passed", viewports: ["1440x900", "390x844"], admin: adminStyles, cspViolations: violations.length }));
+  console.log(JSON.stringify({ status: "passed", viewports: ["1440x900", "390x844"], admin: adminStyles, mfaEnrollmentButton: "passed", enrollStartCalls, cspViolations: violations.length }));
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));
