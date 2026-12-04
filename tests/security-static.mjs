@@ -9,7 +9,7 @@ test("Trusted device revocation enforces session",/if\(p==="\/api\/admin\/securi
 test("Mutations require same-origin JSON",/if\(mutation\)\{const origin=request\.headers\.get\("Origin"\)[\s\S]{0,400}origin!==u\.origin/.test(s));
 test("Session cookie flags are secure",/rh_session="\+t\+"; HttpOnly; Secure; SameSite=Strict/.test(s));
 test("Login rate limiting exists",/rateLimit\("login:"[\s\S]{0,120}900000/.test(s));
-test("New admin password hashes use PBKDF2 310k",/createPasswordHash\(b\.password,token\(\)\)/.test(s)&&/const ITERATIONS = 310000/.test(passwordSource));
+test("New admin password hashes use Cloudflare-supported PBKDF2 100k",/createPasswordHash\(b\.password,token\(\)\)/.test(s)&&/const ITERATIONS = 100000/.test(passwordSource));
 test("Legacy PBKDF2 hashes remain verifiable",/verifyPasswordHash\(cfg\.password_hash,b\.password\)/.test(s)&&/stored\.split\(":"\)/.test(passwordSource));
 test("Successful legacy login upgrades hash",/verification\.upgradedHash/.test(s)&&/UPDATE admin_config SET password_hash/.test(s)&&/SELECT password_hash FROM admin_config WHERE id=1/.test(s)&&/admin_password_hash_upgraded/.test(s));
 test("D1 values use bound parameters",/\.bind\(/.test(s));
@@ -32,6 +32,6 @@ test("No CSSOM inline style mutations remain in Worker code",!/(?:\.style\.(?:cs
 test("Separate public and admin stylesheets are available",/public:/.test(stylesSource)&&/admin:/.test(stylesSource));
 const warnings=[];
 if(/style-src[^;]*'unsafe-inline'/.test(s))warnings.push("Inline styles remain allowed; this is limited to CSS. Consider externalizing styles later.");
-const iterations=[...s.matchAll(/iterations\s*:\s*(\d+)/g)].map(x=>Number(x[1]));if(iterations.some(x=>x<310000))warnings.push("A PBKDF2 derivation below 310,000 iterations remains.");
+const iterations=[...s.matchAll(/iterations\s*:\s*(\d+)/g)].map(x=>Number(x[1]));if(iterations.some(x=>x>100000))warnings.push("A PBKDF2 derivation exceeds the Cloudflare Workers WebCrypto limit of 100,000 iterations.");
 console.log(JSON.stringify({checks:checks.length,passed:checks.filter(x=>x.ok).length,failed:checks.filter(x=>!x.ok),warnings,results:checks},null,2));
 if(checks.some(x=>!x.ok))process.exitCode=1;

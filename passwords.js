@@ -1,4 +1,6 @@
-const ITERATIONS = 310000;
+// Cloudflare Workers WebCrypto rejects PBKDF2 requests above 100,000 iterations.
+// Keep this at the platform-supported ceiling so production login can verify hashes.
+const ITERATIONS = 100000;
 const MIN_ITERATIONS = 100000;
 const MAX_ITERATIONS = 1000000;
 const encoder = new TextEncoder();
