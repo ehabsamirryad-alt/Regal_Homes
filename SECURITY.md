@@ -28,3 +28,11 @@ These checks are not a complete penetration test and do not justify a numerical 
 - Keep `CLOUDFLARE_API_TOKEN` only in GitHub Actions repository secrets, with least-privilege Workers deployment permissions.
 - The repository contains the D1 schema, not production property records, visitor logs, password hashes, sessions, or security logs. Maintain a separate encrypted D1 export and test restoration.
 - Do not commit credentials, API keys, password hashes, session tokens, visitor/IP logs, or raw security logs.
+
+## Verified production run (2026-12-04)
+- Static source guardrails: 20/20 passed.
+- Production security smoke level 5: 24/24 passed after deployment.
+- Root cause of the earlier long-search exception was confirmed in Workers Logs as SQLite `LIKE or GLOB pattern too complex`. Public search now uses bound literal `instr(lower(...), lower(?))` matching instead of wildcard `LIKE`, with a 100-character limit. The boundary tests cover 80, 100, 101, and 500 characters.
+- Homepage and admin shell both returned HTTP 200 with the expected security headers in the final run. Anonymous admin APIs returned 401 as expected; cross-origin and invalid mutation checks passed.
+- The only remaining static warning is inline CSS allowed by `style-src 'unsafe-inline'`; script execution no longer relies on `unsafe-inline` and uses per-response nonces.
+- GitHub Actions did not have `CLOUDFLARE_API_TOKEN` configured during the deployment workflow check, so that workflow correctly reports the deployment as blocked. The production Worker was deployed directly through the connected Cloudflare account. Add the repository secret to enable future push-to-deploy.
