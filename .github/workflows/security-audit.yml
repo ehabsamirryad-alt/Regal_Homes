@@ -1,0 +1,39 @@
+name: REGAL HOMES layered security checks
+on:
+  workflow_dispatch:
+    inputs:
+      level:
+        description: Security test level (1 = basic, 5 = advanced)
+        required: true
+        default: "5"
+        type: choice
+        options: ["1","2","3","4","5"]
+  schedule:
+    - cron: "17 3 * * 1"
+permissions:
+  contents: read
+concurrency:
+  group: regal-homes-security-audit
+  cancel-in-progress: true
+jobs:
+  static-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Static source guardrails
+        run: node tests/security-static.mjs
+  production-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Layered read-only production checks
+        env:
+          SECURITY_LEVEL: ${{ github.event.inputs.level || '3' }}
+          BASE_URL: https://www.regalhomes.workers.dev
+        run: node tests/security-smoke.mjs
