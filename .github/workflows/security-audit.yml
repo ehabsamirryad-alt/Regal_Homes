@@ -52,6 +52,8 @@ jobs:
         run: node tests/security-static.mjs
       - name: MFA cryptographic unit tests
         run: node --test tests/mfa.test.mjs
+      - name: MFA D1 migration idempotence and constraint tests
+        run: python3 tests/mfa-migration.test.py
       - name: Password migration simulation
         run: node --test tests/password-migration-simulation.mjs
       - name: Install browser simulation dependencies
