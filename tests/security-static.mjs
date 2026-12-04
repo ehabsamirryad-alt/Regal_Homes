@@ -1,7 +1,11 @@
 // Static defensive checks; run with node tests/security-static.mjs.
 import {readFileSync} from "node:fs";
-const s=readFileSync(new URL("../worker.js",import.meta.url),"utf8"),passwordSource=readFileSync(new URL("../passwords.js",import.meta.url),"utf8"),stylesSource=readFileSync(new URL("../styles.js",import.meta.url),"utf8"),checks=[];
+const s=readFileSync(new URL("../worker.js",import.meta.url),"utf8"),passwordSource=readFileSync(new URL("../passwords.js",import.meta.url),"utf8"),stylesSource=readFileSync(new URL("../styles.js",import.meta.url),"utf8"),mfaSource=readFileSync(new URL("../mfa.js",import.meta.url),"utf8"),checks=[];
 function test(name,ok,detail=""){checks.push({name,ok,detail});}
+test("MFA TOTP uses six digits and 30-second time steps",/digits: "6"/.test(mfaSource)&&/period: "30"/.test(mfaSource)&&/String\(binary % 1000000\)\.padStart\(6, "0"\)/.test(mfaSource));
+test("MFA secret encryption uses AES-256-GCM",/name: "AES-GCM"/.test(mfaSource)&&/raw\.length !== 32/.test(mfaSource));
+test("Recovery-code HMAC key is purpose-separated with HKDF",/name: "HKDF"/.test(mfaSource)&&/recovery-code-hmac/.test(mfaSource));
+test("TOTP verification supports replay-counter rejection",/counter <= lastCounter/.test(mfaSource));
 test("Admin listing routes enforce sessions",/if\(p\.startsWith\("\/api\/admin\/listings"\)\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
 test("Admin security read enforces session",/if\(p==="\/api\/admin\/security"&&m==="GET"\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
 test("Admin security review enforces session",/if\(p==="\/api\/admin\/security\/review"&&m==="POST"\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
@@ -30,6 +34,21 @@ test("Homepage and admin contain no inline style tags or attributes",!/<style\b/
 test("Homepage and admin preserve class-based dynamic UI styling",pageHtml.includes("is-filtered-out")&&adminHtml.includes("security-grid-stats")&&adminHtml.includes("is-active"));
 test("No CSSOM inline style mutations remain in Worker code",!/(?:\.style\.(?:cssText|display|opacity|outline|outlineOffset|overflowWrap)\s*=)/.test(s));
 test("Separate public and admin stylesheets are available",/public:/.test(stylesSource)&&/admin:/.test(stylesSource));
+test("Admin login requires MFA challenge before creating a session when MFA is enabled",s.includes("mfaRequired:true")&&s.indexOf("mfaRequired:true")<s.indexOf('loginStage="trusted_device"')&&s.includes("rh_mfa_challenge="));
+test("MFA verification is a separate endpoint and only then creates an admin session",s.includes('/api/admin/mfa/verify')&&s.includes('INSERT INTO admin_sessions(token_hash,expires_at)')&&s.includes("login_success_mfa_totp"));
+test("MFA TOTP replay prevention uses an atomic conditional D1 update",s.includes("last_totp_counter<? AND secret_ciphertext=?"));
+test("Recovery codes are consumed once with a conditional update",s.includes("UPDATE admin_mfa_recovery_codes SET used_at=? WHERE code_hash=? AND used_at IS NULL"));
+test("MFA secrets are encrypted at rest and fail closed without the encryption key",s.includes("encryptTotpSecret")&&s.includes("decryptTotpSecret")&&s.includes("if(!env.MFA_ENCRYPTION_KEY)"));
+test("MFA enrollment is staged and expires before activation",s.includes("admin_mfa_enrollments")&&s.includes("now+600000")&&s.includes("mfa_enabled"));
+test("MFA enrollment and disable require password re-authentication",s.includes("setupBody.password")&&s.includes("b.password")&&s.includes("mfaSetupPassword")&&s.includes("mfaDisablePassword"));
+test("MFA challenge is rate limited and capped at five attempts",s.includes('rateLimit("mfa-verify:"+ip,5,300000)')&&s.includes("attempts>=5"));
+const mfaVerifyStart=s.indexOf('if(p==="/api/admin/mfa/verify"'),mfaVerifyEnd=s.indexOf('if(p==="/api/admin/mfa/status"',mfaVerifyStart),mfaVerifySource=s.slice(mfaVerifyStart,mfaVerifyEnd);
+test("Trusted device issuance after MFA happens only after successful second-factor verification",mfaVerifySource.includes("const deviceCookie=await ensureTrustedDevice()")&&mfaVerifySource.indexOf("if(!verified)")<mfaVerifySource.indexOf("const deviceCookie=await ensureTrustedDevice()"));
+test("Admin UI exposes Microsoft Authenticator enrollment, verification and recovery codes",s.includes("mfaChallenge")&&s.includes("startMfaEnrollment")&&s.includes("mfaRecoveryCodes")&&s.includes("REGAL HOMES – Admin"));
+test("Legacy password login remains compatible before MFA migration while enabled MFA fails closed on missing schema",s.includes("catch(mfaSchemaError){if(env.MFA_ENCRYPTION_KEY)")&&s.includes("نظام التحقق الإضافي غير متاح مؤقتاً"));
+test("MFA status handles an unapplied migration without breaking the admin page",s.includes("available:false,setupAvailable:false,enabled:false"));
+test("MFA disable requires rate limiting, password re-authentication and a fresh TOTP",s.includes('rateLimit("mfa-disable:')&&s.includes("mfaDisablePassword")&&s.includes("رمز المصادقة الحالي غير صحيح"));
+test("Scheduled maintenance removes expired MFA challenges and pending enrollments",s.includes("DELETE FROM admin_mfa_challenges WHERE expires_at<?")&&s.includes("DELETE FROM admin_mfa_enrollments WHERE expires_at<?"));
 const warnings=[];
 if(/style-src[^;]*'unsafe-inline'/.test(s))warnings.push("Inline styles remain allowed; this is limited to CSS. Consider externalizing styles later.");
 const iterations=[...s.matchAll(/iterations\s*:\s*(\d+)/g)].map(x=>Number(x[1]));if(iterations.some(x=>x>100000))warnings.push("A PBKDF2 derivation exceeds the Cloudflare Workers WebCrypto limit of 100,000 iterations.");

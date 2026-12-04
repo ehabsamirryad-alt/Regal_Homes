@@ -5,16 +5,19 @@ on:
     paths:
       - "worker.js"
       - "passwords.js"
+      - "mfa.js"
       - "styles.js"
       - "index.html"
       - "package.json"
       - "tests/**"
+      - "database/**"
       - ".github/workflows/security-audit.yml"
   push:
     branches: [main, "security/**"]
     paths:
       - "worker.js"
       - "passwords.js"
+      - "mfa.js"
       - "styles.js"
       - "index.html"
       - "package.json"
@@ -44,9 +47,13 @@ jobs:
         with:
           node-version: "20"
       - name: JavaScript syntax validation
-        run: node --check worker.js && node --check passwords.js && node --check styles.js && node --check tests/security-static.mjs && node --check tests/password-migration-simulation.mjs && node --check tests/css-browser-simulation.mjs
+        run: node --check worker.js && node --check passwords.js && node --check mfa.js && node --check styles.js && node --check tests/security-static.mjs && node --check tests/password-migration-simulation.mjs && node --check tests/css-browser-simulation.mjs
       - name: Static source guardrails
         run: node tests/security-static.mjs
+      - name: MFA cryptographic unit tests
+        run: node --test tests/mfa.test.mjs
+      - name: MFA D1 migration idempotence and constraint tests
+        run: python3 tests/mfa-migration.test.py
       - name: Password migration simulation
         run: node --test tests/password-migration-simulation.mjs
       - name: Install browser simulation dependencies
