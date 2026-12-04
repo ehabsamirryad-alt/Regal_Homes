@@ -1,0 +1,17 @@
+name = "www"
+main = "worker.js"
+compatibility_date = "2026-12-04"
+account_id = "42eb84cda28788392a3b38a684fd16cb"
+workers_dev = true
+keep_vars = true
+
+[ai]
+binding = "AI"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "regal-homes-listings"
+database_id = "5822c8df-b109-411d-9832-e8ddfaab24cf"
+
+[triggers]
+crons = ["* * * * *"]
