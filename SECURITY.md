@@ -6,13 +6,13 @@
 - Static homepage/admin HTML no longer uses inline event-handler attributes; delegated event listeners preserve the controls.
 - Admin routes validate server-side sessions. Session cookies are HttpOnly, Secure, and SameSite=Strict.
 - Mutating API requests require same-origin Origin, reject cross-site fetches, require JSON, and enforce a payload-size limit.
-- Login/setup and admin writes have rate limits. Password hashes use a shared PBKDF2-HMAC-SHA256 helper with 310,000 iterations for new setups; legacy 100,000-iteration hashes remain verifiable. Successful legacy login attempts use compare-and-swap persistence, read-after-write verification, and explicit security audit events.
+- Login/setup and admin writes have rate limits. Password hashes use a shared PBKDF2-HMAC-SHA256 helper with 100,000 iterations for new setups; legacy 100,000-iteration hashes remain verifiable. Successful legacy login attempts use compare-and-swap persistence, read-after-write verification, and explicit security audit events.
 - D1 queries use bound parameters. Public search is limited to 100 characters; longer inputs receive HTTP 400. Unexpected listing-query failures are logged and return a controlled JSON error.
 
 ## Layered tests
 - `tests/security-static.mjs`: static guardrails for route authorization, CSRF, cookie flags, CSP nonces, password-hash migration, external CSS, and unsafe code patterns.
 - `tests/password-migration-simulation.mjs`: simulations for legacy/new hash verification, wrong passwords, malformed hashes, migration persistence, and concurrent updates.
-- `tests/css-browser-simulation.mjs`: Chromium responsive layout and strict-CSP simulation for desktop/mobile homepage and admin styles.
+- `tests/css-browser-simulation.mjs`: Chromium, Firefox, and WebKit responsive layout and strict-CSP simulation for desktop/mobile homepage and admin styles.
 - `tests/security-smoke.mjs`: five levels of non-destructive production checks, from basic availability through advanced anonymous-access and input validation.
 - `.github/workflows/security-audit.yml`: runs all five levels on relevant source changes and weekly; manually dispatched runs may choose a level.
 - Workers Logs are enabled in Cloudflare to aid diagnosis of runtime exceptions.
