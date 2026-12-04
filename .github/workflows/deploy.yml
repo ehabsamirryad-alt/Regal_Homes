@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: regal-homes-worker-production
@@ -20,14 +20,25 @@ concurrency:
 
 jobs:
   deploy:
+    if: ${{ !contains(github.event.head_commit.message || '', 'chore(sync):') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: Sync homepage into Worker
-        run: node scripts/sync-homepage.mjs
+      - name: Sync homepage into Worker source
+        run: |
+          node scripts/sync-homepage.mjs
+          if ! git diff --quiet -- worker.js; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add worker.js
+            git commit -m "chore(sync): update Worker PAGE from index.html"
+            git push
+          fi
       - name: Deploy to Cloudflare
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
