@@ -1,27 +1,35 @@
 # REGAL HOMES
 
-Source backup for the live Cloudflare Worker at https://www.regalhomes.workers.dev/.
+Private source repository and code backup for the Cloudflare Worker at https://www.regalhomes.workers.dev/.
 
-## Contents
-- `index.html`: latest public homepage HTML extracted from the deployed Worker.
-- `worker.js`: deployed Worker module source. No secret values, passwords, session tokens, or database rows are included.
-- `admin-template.html`: static UI-only starter template. Login/setup forms and admin API JavaScript have been removed; it is not a live admin panel.
-- `database/schema.sql`: D1 schema only. It contains no property records, visitor logs, password hashes, sessions, or other database contents.
-- `wrangler.toml`: deployment configuration with D1, Workers AI, and the existing one-minute cron trigger.
-- `scripts/sync-homepage.mjs`: copies `index.html` into the Worker `PAGE` constant.
+## Backup contents
+- `index.html`: public homepage source.
+- `worker.js`: Worker application source.
+- `admin-template.html`: sanitized static visual reference only; not the live admin implementation.
+- `database/schema.sql`: D1 schema only, not production records, visitor logs, admin password hashes, sessions, or other live data.
+- `wrangler.toml`: deployment configuration and resource identifiers.
+- `tests/`: staged security checks and static source guardrails.
 - `.github/workflows/deploy.yml`: push-to-deploy workflow.
+- `.github/workflows/security-audit.yml`: scheduled and manually selectable security checks.
 
-## Important security notes
-This repository is currently **public**. Do not commit API keys, Cloudflare tokens, passwords, password hashes, session tokens, visitor/IP logs, or production database exports.
-The live `RESEND_API_KEY` is a Cloudflare Worker secret and is intentionally not stored here.
-The D1 database is backed up here as schema only, not as customer/property data.
+## Automatic deployment
+Add a GitHub Actions repository secret named `CLOUDFLARE_API_TOKEN` with a Cloudflare API token limited to required Workers deployment permissions. Never paste the token into source files or chat. Until the secret exists and a workflow run succeeds, automatic deployment is not verified.
+Homepage edits belong in `index.html`; the deploy workflow syncs it into `worker.js`. Production admin code lives inside `worker.js`. Editing `admin-template.html` does not change the live admin page.
 
-## Automatic homepage deployment
-Add a GitHub Actions repository secret named `CLOUDFLARE_API_TOKEN` with a Cloudflare API token scoped to Workers deployment. After that, a push to `main` that changes `index.html` automatically syncs the homepage into `worker.js`, commits the generated Worker source back to GitHub, and deploys it to Cloudflare. The generated sync commit does not trigger a second deployment.
-The workflow safely skips deployment while the secret is absent. The Cloudflare account ID and D1 database ID in `wrangler.toml` are identifiers, not secrets.
+## Database backup limitation
+This repository contains the D1 schema, not a full export of production data. Property records and security logs require a separate encrypted backup/export process stored outside Git history. Do not commit database exports, personal data, password hashes, session tokens, or security logs.
 
-## Admin page baseline
-`admin-template.html` is intentionally static and sanitized: no password field, setup flow, admin API calls, or authentication logic. It is a safe visual starting point only. The real production admin page remains inside `worker.js`; changes to its production code pushed to `main` are deployed by the same workflow. Changes to the static template do not alter the live admin page.
+## Security test levels
+Run from the repository root:
+- `node tests/security-smoke.mjs` — all five levels.
+- `SECURITY_LEVEL=1 node tests/security-smoke.mjs` — basic availability and headers.
+- `SECURITY_LEVEL=2 node tests/security-smoke.mjs` — anonymous admin read protection.
+- `SECURITY_LEVEL=3 node tests/security-smoke.mjs` — safe SQLi/XSS-shaped input and pagination.
+- `SECURITY_LEVEL=4 node tests/security-smoke.mjs` — origin, content-type, payload-size, and anonymous write protection.
+- `SECURITY_LEVEL=5 node tests/security-smoke.mjs` — advanced read-only checks.
+- `node tests/security-static.mjs` — static source guardrails.
 
-## Database restore
-`database/schema.sql` recreates the schema only. It does not restore data. Keep production D1 exports encrypted and outside this public repository.
+Production tests do not submit valid admin credentials, create/update/delete properties, brute-force passwords, or run destructive payloads. A passing run is evidence only for checks executed, not a percentage guarantee or full penetration test. The scheduled workflow runs levels 1–3; manually dispatch level 5 for the full safe suite.
+
+## Secrets
+Keep `RESEND_API_KEY` as a Cloudflare Worker secret. Keep `CLOUDFLARE_API_TOKEN` only in GitHub Actions repository secrets. Restrict repository collaborators and enable GitHub account 2FA/passkeys.
