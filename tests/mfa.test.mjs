@@ -16,7 +16,7 @@ test("new TOTP secret is 160-bit base32 and verifies within drift window", async
   assert.equal((await verifyTotp(secret.base32, code, now, counter)).valid, false, "a used time-step cannot be reused");
   assert.equal((await verifyTotp(secret.base32, "00000", now)).valid, false);
   assert.equal((await verifyTotp(secret.base32, "abcdef", now)).valid, false);
-  assert.throws(() => verifyTotp("not-a-secret!", "123456", now));
+  await assert.rejects(() => verifyTotp("not-a-secret!", "123456", now), /Invalid base32 secret/);
 });
 test("Microsoft Authenticator-compatible provisioning URI has expected issuer and parameters", () => {
   const uri = new URL(totpUri("JBSWY3DPEHPK3PXP", "Admin"));
