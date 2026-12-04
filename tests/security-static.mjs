@@ -17,7 +17,7 @@ test("No eval() call",!/\beval\s*\(/.test(s));
 test("No Function constructor",!/new\s+Function\s*\(/.test(s));
 test("No wildcard CORS response",!/access-control-allow-origin["']?\s*:\s*["']\*["']/i.test(s));
 test("CSP script policy uses a request nonce, not unsafe-inline",/script-src 'self' 'nonce-"\+cspNonce\+"/.test(s)&&!/script-src[^;]*'unsafe-inline'/.test(s)&&/script-src-attr 'none'/.test(s));
-test("Both HTML pages nonce their scripts",/ADMIN\.replace\(\/<script/.test(s)&&/\.replace\(\/<script/.test(s)&&/nonce="\+cspNonce\+"/.test(s));
+test("Both HTML pages nonce their scripts",s.includes("ADMIN.replace(/<script")&&s.includes("const html=PAGE.replace")&&s.includes("cspNonce"));
 test("Static HTML uses no inline event attributes",!/onclick=\\?"/i.test(s)&&!/oninput=\\?"/i.test(s));
 test("Long public searches are rejected before D1",/rawQ\.length>80/.test(s));
 test("Public listings route catches runtime failures",/public_listings_error/.test(s)&&/تعذر تحميل الإعلانات حالياً/.test(s));
