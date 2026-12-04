@@ -38,7 +38,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: Layered read-only production checks
+      - name: Layered non-destructive production checks
         env:
           SECURITY_LEVEL: ${{ github.event.inputs.level || '3' }}
           BASE_URL: https://www.regalhomes.workers.dev
