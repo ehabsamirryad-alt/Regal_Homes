@@ -7,7 +7,7 @@
 - Admin routes validate server-side sessions. Session cookies are HttpOnly, Secure, and SameSite=Strict.
 - Mutating API requests require same-origin Origin, reject cross-site fetches, require JSON, and enforce a payload-size limit.
 - Login/setup and admin writes have rate limits. Password hashes use versioned PBKDF2-HMAC-SHA256 with 310,000 iterations for new setups; legacy 100,000-iteration hashes remain verifiable and are upgraded after a successful login.
-- D1 queries use bound parameters. Public search is limited to 80 characters; longer inputs receive HTTP 400. Unexpected listing-query failures are logged and return a controlled JSON error.
+- D1 queries use bound parameters. Public search is limited to 100 characters; longer inputs receive HTTP 400. Unexpected listing-query failures are logged and return a controlled JSON error.
 
 ## Layered tests
 - `tests/security-static.mjs`: static guardrails for route authorization, CSRF, cookie flags, CSP nonces, password-hash migration, and unsafe code patterns.
