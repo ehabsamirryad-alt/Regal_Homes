@@ -10,13 +10,13 @@ on:
       - "index.html"
       - "package.json"
       - "tests/**"
-      - "mfa.js"
       - ".github/workflows/security-audit.yml"
   push:
     branches: [main, "security/**"]
     paths:
       - "worker.js"
       - "passwords.js"
+      - "mfa.js"
       - "styles.js"
       - "index.html"
       - "package.json"
