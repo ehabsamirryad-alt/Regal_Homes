@@ -34,9 +34,14 @@ const server = createServer((req, res) => {
     res.end(withNonce(admin));
     return;
   }
+  if (url.pathname === "/api/admin/status") {
+    res.writeHead(200, { ...headers, "content-type": "application/json" });
+    res.end(JSON.stringify({ configured: true, loggedIn: false }));
+    return;
+  }
   if (url.pathname.startsWith("/api/")) {
-    res.writeHead(401, { ...headers, "content-type": "application/json" });
-    res.end(JSON.stringify({ error: "simulation: unauthenticated" }));
+    res.writeHead(200, { ...headers, "content-type": "application/json" });
+    res.end(JSON.stringify({ items: [], total: 0, events: [], devices: [], visits: [], visitStats: {}, stats: {} }));
     return;
   }
   res.writeHead(404, headers);
@@ -73,6 +78,7 @@ try {
   }
   const adminPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
   adminPage.on("pageerror", error => { throw error; });
+  adminPage.on("console", msg => { if (msg.type() === "error" && /Content Security Policy|Refused to apply inline style/.test(msg.text())) violations.push(msg.text()); });
   await adminPage.goto(base + "/admin", { waitUntil: "domcontentloaded" });
   await adminPage.locator('link[href*="admin=1"]').evaluate(el => el.sheet || new Promise((resolve, reject) => { el.addEventListener("load", resolve, { once: true }); el.addEventListener("error", reject, { once: true }); }));
   const adminStyles = await adminPage.evaluate(() => {
