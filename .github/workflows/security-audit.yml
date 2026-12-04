@@ -10,6 +10,7 @@ on:
       - "index.html"
       - "package.json"
       - "tests/**"
+      - "database/**"
       - ".github/workflows/security-audit.yml"
   push:
     branches: [main, "security/**"]
