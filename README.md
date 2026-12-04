@@ -13,7 +13,7 @@ Private source repository and code backup for the Cloudflare Worker at https://w
 - `.github/workflows/security-audit.yml`: five-level security workflow.
 
 ## Automatic deployment
-Add a GitHub Actions repository secret named `CLOUDFLARE_API_TOKEN` with a Cloudflare API token limited to required Workers deployment permissions. Never paste the token into source files or chat. A direct production deployment has been made through the connected Cloudflare account; future GitHub-triggered deployment still depends on the repository secret and a successful workflow run.
+Add a GitHub Actions repository secret named `CLOUDFLARE_API_TOKEN` with a Cloudflare API token limited to required Workers deployment permissions. Never paste the token into source files or chat. A direct production deployment has been made through the connected Cloudflare account. The GitHub deploy workflow currently blocks when the repository secret is missing; add `CLOUDFLARE_API_TOKEN` to enable future push-to-deploy.
 Homepage edits belong in `index.html`; the sync workflow copies it into `worker.js`. Production admin code lives in `worker.js`. Editing `admin-template.html` does not change the live admin page.
 
 ## Database backup limitation
@@ -33,3 +33,6 @@ Run from the repository root:
 - `node tests/security-static.mjs` — static source guardrails.
 
 The scheduled and push-triggered workflow runs all five levels. Tests do not submit valid admin credentials, create/update/delete properties, brute-force passwords, or run destructive payloads. They are not a full penetration test and do not produce a defensible percentage score.
+
+## Latest security verification
+As of 2026-12-04, static guardrails passed 20/20 and the level-5 production smoke suite passed 24/24 after deployment. The long-search SQLite `LIKE` pattern failure was fixed by switching to bound literal substring matching and limiting search to 100 characters. Inline CSS remains permitted; script execution uses per-response CSP nonces.
