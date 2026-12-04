@@ -26,10 +26,10 @@ Run from the repository root:
 - `SECURITY_LEVEL=2 node tests/security-smoke.mjs` — anonymous admin read protection.
 - `SECURITY_LEVEL=3 node tests/security-smoke.mjs` — safe SQLi/XSS-shaped input and pagination.
 - `SECURITY_LEVEL=4 node tests/security-smoke.mjs` — origin, content-type, payload-size, and anonymous write protection.
-- `SECURITY_LEVEL=5 node tests/security-smoke.mjs` — advanced read-only checks.
+- `SECURITY_LEVEL=5 node tests/security-smoke.mjs` — advanced non-destructive checks.
 - `node tests/security-static.mjs` — static source guardrails.
 
-Production tests do not submit valid admin credentials, create/update/delete properties, brute-force passwords, or run destructive payloads. A passing run is evidence only for checks executed, not a percentage guarantee or full penetration test. The scheduled workflow runs levels 1–3; manually dispatch level 5 for the full safe suite.
+Production tests may add security-event log entries, but do not submit valid admin credentials, create/update/delete properties, brute-force passwords, or run destructive payloads. A passing run is evidence only for checks executed, not a percentage guarantee or full penetration test. The scheduled workflow runs levels 1–3; manually dispatch level 5 for the full safe suite.
 
 ## Secrets
 Keep `RESEND_API_KEY` as a Cloudflare Worker secret. Keep `CLOUDFLARE_API_TOKEN` only in GitHub Actions repository secrets. Restrict repository collaborators and enable GitHub account 2FA/passkeys.
