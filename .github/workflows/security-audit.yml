@@ -40,6 +40,6 @@ jobs:
           node-version: "20"
       - name: Layered non-destructive production checks
         env:
-          SECURITY_LEVEL: ${{ github.event.inputs.level || '3' }}
+          SECURITY_LEVEL: ${{ github.event.inputs.level || '5' }}
           BASE_URL: https://www.regalhomes.workers.dev
         run: node tests/security-smoke.mjs
