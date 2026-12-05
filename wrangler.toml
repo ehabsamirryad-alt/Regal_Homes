@@ -10,9 +10,6 @@ binding = "DB"
 database_name = "regal-homes-listings"
 database_id = "5822c8df-b109-411d-9832-e8ddfaab24cf"
 
-[ai]
-binding = "AI"
-
 [triggers]
 crons = ["* * * * *"]
 
