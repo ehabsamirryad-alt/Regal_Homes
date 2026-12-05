@@ -77,34 +77,45 @@ try {
     if (viewport.width <= 600) assert.equal(await page.locator(".links").evaluate(el => getComputedStyle(el).display), "flex");
     await page.close();
   }
-  const adminPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  adminPage.on("pageerror", error => { throw error; });
-  adminPage.on("console", msg => { if (msg.type() === "error" && /Content Security Policy|Refused to apply inline style/.test(msg.text())) violations.push(msg.text()); });
-  await adminPage.goto(base + "/admin", { waitUntil: "domcontentloaded" });
-  await adminPage.locator('link[href*="admin=1"]').evaluate(el => el.sheet || new Promise((resolve, reject) => { el.addEventListener("load", resolve, { once: true }); el.addEventListener("error", reject, { once: true }); }));
-  const adminStyles = await adminPage.evaluate(() => {
-    // Reveal the authenticated admin workspace for layout measurement; auth gating is tested separately.
-    document.querySelector("#app")?.classList.remove("hide");
-    const title = document.querySelector("#f textarea[name=title]");
-    const description = document.querySelector("#f textarea[name=description]");
-    const stats = document.createElement("div"); stats.className = "security-grid-stats"; document.body.append(stats);
-    return {
-      titleMinHeight: getComputedStyle(title).minHeight,
-      descriptionMinHeight: getComputedStyle(description).minHeight,
-      descriptionWidth: getComputedStyle(description).width,
-      statsDisplay: getComputedStyle(stats).display,
-      inlineStyles: document.querySelectorAll("[style]").length,
-      inlineStyleBlocks: document.querySelectorAll("style").length
-    };
-  });
-  assert.equal(adminStyles.titleMinHeight, "90px");
-  assert.equal(adminStyles.descriptionMinHeight, "420px");
-  assert.ok(parseFloat(adminStyles.descriptionWidth) > 0);
-  assert.equal(adminStyles.statsDisplay, "grid");
-  assert.equal(adminStyles.inlineStyles, 0);
-  assert.equal(adminStyles.inlineStyleBlocks, 0);
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    const adminPage = await browser.newPage({ viewport });
+    adminPage.on("pageerror", error => { throw error; });
+    adminPage.on("console", msg => { if (msg.type() === "error" && /Content Security Policy|Refused to apply inline style/.test(msg.text())) violations.push(msg.text()); });
+    await adminPage.goto(base + "/admin", { waitUntil: "domcontentloaded" });
+    await adminPage.locator('link[href*="admin=1"]').evaluate(el => el.sheet || new Promise((resolve, reject) => { el.addEventListener("load", resolve, { once: true }); el.addEventListener("error", reject, { once: true }); }));
+    const adminStyles = await adminPage.evaluate(() => {
+      document.querySelector("#app")?.classList.remove("hide");
+      const title = document.querySelector("#f textarea[name=title]");
+      const description = document.querySelector("#f textarea[name=description]");
+      return {
+        titleMinHeight: getComputedStyle(title).minHeight,
+        descriptionMinHeight: getComputedStyle(description).minHeight,
+        descriptionWidth: getComputedStyle(description).width,
+        shellDisplay: getComputedStyle(document.querySelector(".admin-shell")).display,
+        sidebarDisplay: getComputedStyle(document.querySelector(".admin-sidebar")).display,
+        inlineStyles: document.querySelectorAll("[style]").length,
+        inlineStyleBlocks: document.querySelectorAll("style").length,
+        horizontalOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
+      };
+    });
+    assert.equal(adminStyles.titleMinHeight, "125px");
+    assert.equal(adminStyles.descriptionMinHeight, "125px");
+    assert.ok(parseFloat(adminStyles.descriptionWidth) > 0);
+    assert.equal(adminStyles.shellDisplay, viewport.width > 760 ? "grid" : "block");
+    assert.equal(adminStyles.inlineStyles, 0);
+    assert.equal(adminStyles.inlineStyleBlocks, 0);
+    assert.equal(adminStyles.horizontalOverflow, false);
+    await adminPage.locator('[data-admin-tab="security"]').first().click();
+    assert.equal(await adminPage.locator('[data-admin-panel="security"]').evaluate(el => el.hidden), false);
+    assert.equal(await adminPage.locator('[data-admin-panel="dashboard"]').evaluate(el => el.hidden), true);
+    await adminPage.locator('[data-admin-tab="listings"]').first().click();
+    await adminPage.locator('[data-listing-view="list"]').first().click();
+    assert.equal(await adminPage.locator("#listingItemsSection").evaluate(el => el.hidden), false);
+    assert.equal(await adminPage.locator("#listingFormSection").evaluate(el => el.hidden), true);
+    console.log(JSON.stringify({ status: "passed", engine: engineName, viewport: viewport.width + "x" + viewport.height, admin: adminStyles, navigation: "passed" }));
+    await adminPage.close();
+  }
   assert.deepEqual(violations, []);
-  console.log(JSON.stringify({ status: "passed", engine: engineName, viewports: ["1440x900", "390x844"], admin: adminStyles, cspViolations: violations.length }));
 } finally {
   await browser.close();
 }
