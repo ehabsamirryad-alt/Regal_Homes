@@ -92,7 +92,6 @@ export async function handleL10Auth(request, env, route) {
         await audit(env.DB, user?.user_id, "login", "denied", "invalid_credentials", now);
         return json({ error: "بيانات الدخول غير صحيحة" }, 401);
       }
-      if (!await rate(env.DB, "l10-login-user:" + await hash(username), 10, 900000)) return json({ error: "محاولات كثيرة لهذا الحساب. حاول لاحقاً." }, 429, { "retry-after": "900" });
       const verified = await verifyPasswordHash(user.password_hash, b.password);
       if (!verified.valid) {
         await audit(env.DB, user.user_id, "login", "denied", "invalid_credentials", now);
