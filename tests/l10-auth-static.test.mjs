@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
 const auth = readFileSync(new URL("../admin-auth-l10.js", import.meta.url), "utf8");
 const migration = readFileSync(new URL("../database/l10-user-identities.sql", import.meta.url), "utf8");
+const schema = readFileSync(new URL("../database/schema.sql", import.meta.url), "utf8");
 const rollback = readFileSync(new URL("../database/l10-emergency-rollback.sql", import.meta.url), "utf8");
 
 test("Worker delegates every L10 authentication route before legacy route dispatch", () => {
@@ -116,4 +117,7 @@ test("D1 itself blocks privileged roles without MFA and blocks privileged MFA re
   assert.match(migration, /admin_user_mfa_prevent_privileged_disable/);
   assert.match(migration, /privileged users must be demoted before MFA is disabled/);
   assert.match(migration, /admin_user_mfa_prevent_privileged_delete/);
+  assert.match(schema, /admin_users_require_mfa_for_privileged_role/);
+  assert.match(schema, /admin_user_mfa_prevent_privileged_disable/);
+  assert.match(schema, /admin_user_mfa_prevent_privileged_delete/);
 });
