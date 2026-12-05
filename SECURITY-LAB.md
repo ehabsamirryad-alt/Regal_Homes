@@ -15,6 +15,7 @@
 - L7: bounded read-only resilience and anonymous authorization checks.
 - L8/L9: synthetic password login, cross-origin mutation rejection, mandatory MFA challenge, invalid/valid/replayed TOTP, cookie flags, trusted-device binding, authenticated admin access, MFA enrollment/confirmation/disable/re-enrollment lifecycle, recovery-code inventory, setup lockout, trusted-device revocation and session invalidation, session/device mismatch, listing validation plus create/read/update/delete, anonymous mutation denial, and logout revocation. All dynamic tests remain loopback-only and use synthetic credentials.
 - Source audit: Semgrep community rules refreshed at run time and zizmor workflow review.
+- Browser visual audit: Chromium captures homepage and admin/security views at desktop and mobile widths, while Chromium/Firefox/WebKit check responsive layout, navigation, CSP behavior, overflow, and key controls. Screenshots are uploaded as short-lived CI artifacts for human review; they are evidence, not an AI claim that the UI is correct.
 - Dependabot: weekly GitHub Actions dependency update proposals with a seven-day cooldown.
 - Safe autofix proposals: daily Semgrep ERROR-level deterministic autofixes; a draft PR is created only after isolated regression checks pass.
 
