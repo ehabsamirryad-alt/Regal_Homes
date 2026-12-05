@@ -39,6 +39,7 @@ expected = {
     "admin_mfa_enrollments",
     "admin_mfa_recovery_codes",
     "admin_mfa_challenges",
+    "admin_roles", "admin_permissions", "admin_role_permissions", "admin_users",
 }
 actual = {
     row[0]
