@@ -1,5 +1,11 @@
 import { readFile } from "node:fs/promises";
-import { totpAt, base32Decode } from "../mfa.js";
+import { totpAt } from "../mfa.js";
+const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function decodeBase32(input) {
+  let bits = 0, value = 0; const out = [];
+  for (const char of input) { value = (value << 5) | alphabet.indexOf(char); bits += 5; if (bits >= 8) { out.push((value >>> (bits - 8)) & 255); bits -= 8; } }
+  return new Uint8Array(out);
+}
 
 const base = process.env.BASE_URL || "http://127.0.0.1:8787";
 if (!/^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(base)) throw new Error("L8 is restricted to loopback only");
@@ -56,7 +62,7 @@ const badCode = await verify("000000");
 assert(badCode.response.status === 401, "invalid TOTP rejected");
 const now = Date.now();
 const currentCounter = Math.floor(now / 30000);
-const code = await totpAt(base32Decode(credentials.totpSecret), currentCounter);
+const code = await totpAt(decodeBase32(credentials.totpSecret), currentCounter);
 const totpResult = await verify(code);
 assert(totpResult.response.status === 200 && totpResult.data.ok === true, "valid TOTP completes authenticated login");
 assert(cookieMap.has("rh_session") && cookieMap.has("rh_device"), "session and trusted-device cookies issued");
