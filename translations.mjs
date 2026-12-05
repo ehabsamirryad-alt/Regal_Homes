@@ -84,7 +84,7 @@ export async function translateListing(env, listingId, targetLang, fetchImpl = f
   if (retry && now - Number(retry.setting_value) < 21600000) return "cooldown";
 
   const lockKey = "translation_lock_" + targetLang + "_" + sourceHash;
-  const lock = await db.prepare("INSERT INTO admin_settings(setting_key,setting_value) VALUES(?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value WHERE CAST(admin_settings.setting_value AS INTEGER)<?").bind(lockKey,String(now),String(now - 300000)).run();
+  const lock = await db.prepare("INSERT INTO admin_settings(setting_key,setting_value) VALUES(?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value WHERE CAST(admin_settings.setting_value AS INTEGER)<?").bind(lockKey,String(now),now - 300000).run();
   if (!Number(lock.meta?.changes || 0)) return "busy";
   try {
     const translated = [];
