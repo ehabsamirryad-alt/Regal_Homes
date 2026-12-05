@@ -244,7 +244,7 @@ const [attemptA, attemptB] = await Promise.all([
   call("/api/admin/mfa/verify", { method: "POST", cookies: concurrentB, data: { code: concurrentCode } })
 ]);
 const concurrentStatuses = [attemptA.status, attemptB.status].sort((x,y) => x-y);
-assert.equal(concurrentStatuses.filter(x => x === 200).length, 1, "exactly one concurrent TOTP verification may succeed");
+assert.equal(concurrentStatuses.filter(x => x === 200).length, 1, "exactly one concurrent TOTP verification may succeed; statuses=" + JSON.stringify([{status:attemptA.status,body:attemptA.data},{status:attemptB.status,body:attemptB.data}]));
 assert.ok(concurrentStatuses.every(x => x === 200 || x === 401 || x === 409), "unexpected concurrent verification status");
 pass("concurrent duplicate TOTP verification has exactly one winner through atomic counter/challenge consumption");
 
