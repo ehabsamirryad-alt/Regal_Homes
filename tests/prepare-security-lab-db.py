@@ -30,6 +30,13 @@ missing = required - tables
 if missing:
     raise SystemExit("required tables missing: " + ", ".join(sorted(missing)))
 
+# Apply the current session-device schema to older encrypted snapshots before
+# importing them into the lab. The migration is introspection-based and idempotent.
+session_columns = {row[1] for row in db.execute("PRAGMA table_info(admin_sessions)")}
+if "device_token_hash" not in session_columns:
+    db.execute("ALTER TABLE admin_sessions ADD COLUMN device_token_hash TEXT")
+db.execute("CREATE INDEX IF NOT EXISTS idx_admin_sessions_device ON admin_sessions(device_token_hash)")
+
 # Keep property/catalog data only; remove credentials, MFA secrets, sessions,
 # trusted-browser tokens, rate-limit state, visitor history, and security logs.
 sensitive_tables = {
@@ -79,5 +86,6 @@ print(json.dumps({
     "sessions_and_trusted_devices": "removed",
     "production_security_and_visitor_logs": "removed",
     "sqlite_integrity": integrity,
+    "session_device_binding_schema": "current",
     "foreign_key_violations": len(fk_violations)
 }, indent=2))
