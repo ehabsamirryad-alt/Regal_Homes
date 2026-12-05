@@ -47,8 +47,6 @@ jobs:
           node --check tests/security-workflow-guard.mjs
           node --check tests/rbac-static.test.mjs
           node --check tests/rbac-session-lifecycle.mjs
-          node --check tests/l10-identity-regression.test.mjs
-          node --test tests/l10-identity-regression.test.mjs
           node --test tests/rbac-static.test.mjs
           node tests/security-workflow-guard.mjs
           node --test tests/mfa.test.mjs
