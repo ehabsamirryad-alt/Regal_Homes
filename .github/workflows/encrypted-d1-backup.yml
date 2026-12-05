@@ -1,0 +1,76 @@
+name: Encrypted durable D1 backup
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 2 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: regal-homes-d1-backup
+  cancel-in-progress: false
+
+jobs:
+  encrypted-backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Validate backup encryption key
+        env:
+          D1_BACKUP_ENCRYPTION_KEY: ${{ secrets.D1_BACKUP_ENCRYPTION_KEY }}
+        run: |
+          if ! [[ "$D1_BACKUP_ENCRYPTION_KEY" =~ ^[a-fA-F0-9]{64}$ ]]; then
+            echo "::error::Add D1_BACKUP_ENCRYPTION_KEY as a 64-character hex GitHub Actions secret. Generate it with: openssl rand -hex 32"
+            exit 1
+          fi
+      - name: Export production D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::CLOUDFLARE_API_TOKEN is missing."; exit 1; }
+          npx --yes wrangler@4 d1 export regal-homes-listings --remote --output=/tmp/regal-homes-d1.sql
+          test -s /tmp/regal-homes-d1.sql
+          chmod 600 /tmp/regal-homes-d1.sql
+      - name: Encrypt and verify backup round-trip
+        env:
+          D1_BACKUP_ENCRYPTION_KEY: ${{ secrets.D1_BACKUP_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          mkdir -p /tmp/backup-output
+          node scripts/d1-backup-crypto.mjs encrypt /tmp/regal-homes-d1.sql "/tmp/backup-output/regal-homes-d1-$stamp.sql.enc"
+          node scripts/d1-backup-crypto.mjs decrypt "/tmp/backup-output/regal-homes-d1-$stamp.sql.enc" /tmp/regal-homes-d1-roundtrip.sql
+          cmp -s /tmp/regal-homes-d1.sql /tmp/regal-homes-d1-roundtrip.sql
+          echo "AES-256-GCM encryption, authentication, and byte-for-byte round-trip verification passed."
+          rm -f /tmp/regal-homes-d1.sql /tmp/regal-homes-d1-roundtrip.sql
+          echo "BACKUP_FILE=/tmp/backup-output/regal-homes-d1-$stamp.sql.enc" >> "$GITHUB_ENV"
+      - name: Store ciphertext on a dedicated private backup branch
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin d1-backups >/dev/null 2>&1; then
+            git fetch origin d1-backups
+            git checkout -B d1-backups origin/d1-backups
+          else
+            git checkout --orphan d1-backups
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+          mkdir -p backups/d1
+          cp "$BACKUP_FILE" backups/d1/
+          find backups/d1 -maxdepth 1 -type f -name '*.sql.enc' -printf '%f\n' | sort -r | tail -n +31 | while read -r old; do
+            [ -n "$old" ] && rm -f "backups/d1/$old"
+          done
+          git add backups/d1
+          git commit -m "backup(d1): encrypted production snapshot"
+          git push origin d1-backups
+          echo "Encrypted backup committed to private branch d1-backups."
