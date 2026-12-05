@@ -86,6 +86,8 @@ jobs:
             echo "::error::Partial RBAC/session schema detected; refusing an unsafe partial re-migration."
             exit 1
           fi
+      - name: Apply idempotent REGAL SENTINEL schema in isolated D1
+        run: npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/sentinel-activity.sql --config=wrangler.security-lab.toml
       - name: Seed synthetic admin and MFA in isolated D1
         run: |
           set -euo pipefail
