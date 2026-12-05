@@ -1,9 +1,11 @@
 import { strict as assert } from "node:assert";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { readFile, mkdir } from "node:fs/promises";
 import { chromium, firefox, webkit } from "playwright";
 import styles from "../styles.js";
 const worker = await readFile(new URL("../worker.js", import.meta.url), "utf8");
+const screenshotDir = process.env.AEGIS_SCREENSHOT_DIR || "/tmp/aegis-visual";
+await mkdir(screenshotDir, { recursive: true });
 const homepage = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const match = name => {
   const found = worker.match(new RegExp("const " + name + " = (\"(?:\\\\.|[^\"\\\\])*\");"));
@@ -71,6 +73,7 @@ try {
     assert.equal(home.listingDisplay, "grid");
     assert.equal(home.emptyDisplay, "none");
     assert.equal(home.cssLink, true);
+    if (engineName === "chromium") await page.screenshot({ path: screenshotDir + "/homepage-" + viewport.width + "x" + viewport.height + ".png", fullPage: true });
     await page.evaluate(() => document.querySelector(".empty-state").classList.add("is-visible"));
     assert.equal(await page.locator(".empty-state").evaluate(el => getComputedStyle(el).display), "block");
     const homeInteractions = await page.evaluate(() => {
@@ -127,7 +130,9 @@ try {
     adminPage.on("console", msg => { if (msg.type() === "error" && /Content Security Policy|Refused to apply inline style/.test(msg.text())) violations.push(msg.text()); });
     await adminPage.goto(base + "/admin", { waitUntil: "domcontentloaded" });
     await adminPage.locator('link[href*="admin=1"]').evaluate(el => el.sheet || new Promise((resolve, reject) => { el.addEventListener("load", resolve, { once: true }); el.addEventListener("error", reject, { once: true }); }));
+    if (engineName === "chromium") await adminPage.screenshot({ path: screenshotDir + "/admin-login-" + viewport.width + "x" + viewport.height + ".png", fullPage: true });
     await adminPage.evaluate(() => window.show());
+    if (engineName === "chromium") await adminPage.screenshot({ path: screenshotDir + "/admin-dashboard-" + viewport.width + "x" + viewport.height + ".png", fullPage: true });
     assert.equal(await adminPage.locator(".admin-auth-wrap").evaluate(el => getComputedStyle(el).display), "none");
     assert.notEqual(await adminPage.locator("#app").evaluate(el => getComputedStyle(el).display), "none");
     const adminStyles = await adminPage.evaluate(() => {
@@ -155,10 +160,12 @@ try {
     await adminPage.locator('[data-admin-tab="security"]').first().click();
     assert.equal(await adminPage.locator('[data-admin-panel="security"]').evaluate(el => el.hidden), false);
     assert.equal(await adminPage.locator('[data-admin-panel="dashboard"]').evaluate(el => el.hidden), true);
+    if (engineName === "chromium") await adminPage.screenshot({ path: screenshotDir + "/admin-security-" + viewport.width + "x" + viewport.height + ".png", fullPage: true });
     await adminPage.locator('[data-admin-tab="listings"]').first().click();
     await adminPage.locator('[data-listing-view="list"]').first().click();
     assert.equal(await adminPage.locator("#listingItemsSection").evaluate(el => el.hidden), false);
     assert.equal(await adminPage.locator("#listingFormSection").evaluate(el => el.hidden), true);
+    if (engineName === "chromium") await adminPage.screenshot({ path: screenshotDir + "/admin-listings-" + viewport.width + "x" + viewport.height + ".png", fullPage: true });
     console.log(JSON.stringify({ status: "passed", engine: engineName, viewport: viewport.width + "x" + viewport.height, admin: adminStyles, navigation: "passed" }));
     await adminPage.close();
   }
