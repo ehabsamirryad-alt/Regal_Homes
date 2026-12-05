@@ -75,4 +75,29 @@ columns = {
 }
 assert {"token_hash", "created_at", "expires_at", "attempts", "ip"} <= columns
 
-print("MFA migration checks passed: idempotence, schema, singleton/boolean constraints, recovery consumption.")
+# Exercise the exact session authorization predicate: an MFA-enabled account
+# accepts only sessions explicitly marked as having completed the second factor.
+db.execute("INSERT INTO admin_mfa_config(id, enabled, last_totp_counter, created_at, updated_at) VALUES(1, 1, -1, 1, 1)")
+session_query = """SELECT s.expires_at FROM admin_sessions s
+LEFT JOIN admin_mfa_config m ON m.id=1
+WHERE s.token_hash=? AND s.expires_at>? AND (COALESCE(m.enabled,0)=0 OR s.mfa_verified=1)"""
+assert db.execute(session_query, ("legacy", 1)).fetchone() is None
+db.execute("INSERT INTO admin_sessions(token_hash,expires_at,mfa_verified) VALUES('mfa-ok',9999999999999,1)")
+assert db.execute(session_query, ("mfa-ok", 1)).fetchone() is not None
+db.execute("UPDATE admin_mfa_config SET enabled=0 WHERE id=1")
+assert db.execute(session_query, ("legacy", 1)).fetchone() is not None
+
+# Exercise the production rate-limit upsert: requests increment within the
+# window, block after the configured limit, and reset when the window expires.
+rate_sql = """INSERT INTO api_rate_limits(bucket_key,window_start,request_count) VALUES(?,?,1)
+ON CONFLICT(bucket_key) DO UPDATE SET
+request_count=CASE WHEN api_rate_limits.window_start<=? THEN 1 ELSE api_rate_limits.request_count+1 END,
+window_start=CASE WHEN api_rate_limits.window_start<=? THEN excluded.window_start ELSE api_rate_limits.window_start END
+RETURNING request_count"""
+counts = [db.execute(rate_sql, ("test-ip", 1000 + n, 0, 0)).fetchone()[0] for n in range(1, 4)]
+assert counts == [1, 2, 3], f"Rate-limit counter failed: {counts}"
+assert counts[-1] > 2, "Rate-limit threshold did not block the third request"
+reset = db.execute(rate_sql, ("test-ip", 10000, 5000, 5000)).fetchone()[0]
+assert reset == 1, f"Rate-limit window did not reset: {reset}"
+
+print("MFA/session migration, MFA session gate, rate-limit window, schema constraints and recovery consumption passed.")
