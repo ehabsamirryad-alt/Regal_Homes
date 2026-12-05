@@ -106,6 +106,7 @@ try {
   assert.equal(query("SELECT COUNT(*) AS n FROM admin_sessions WHERE revoked_at IS NULL")[0].n, 0, "rollback must invalidate every session");
   assert.equal(query("SELECT COUNT(*) AS n FROM admin_sessions WHERE revoked_at IS NOT NULL")[0].n, 2, "rollback must preserve revoked session tombstones for audit");
   assert.equal(query("SELECT COUNT(*) AS n FROM trusted_devices WHERE revoked=0")[0].n, 0, "rollback must revoke every trusted device");
+  assert.equal(query("SELECT COUNT(*) AS n FROM admin_sessions s JOIN trusted_devices td ON td.token_hash=s.device_token_hash AND td.revoked=0 WHERE s.expires_at>0")[0].n, 0, "legacy Worker session lookup must reject every pre-rollback session even though it ignores revoked_at");
   assert.equal(query("SELECT COUNT(*) AS n FROM admin_user_mfa_challenges")[0].n, 0);
   assert.equal(query("SELECT COUNT(*) AS n FROM admin_user_mfa_enrollments")[0].n, 0);
 
