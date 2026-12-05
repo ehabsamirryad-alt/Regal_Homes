@@ -2,7 +2,7 @@ name: REGAL HOMES security pull-request checks
 
 on:
   push:
-    branches: ["security/l10-owner-immutability"]
+    branches: ["security/l10-owner-immutability", "security/l10-per-user-auth-runtime"]
   pull_request:
     paths:
       - "worker.js"
