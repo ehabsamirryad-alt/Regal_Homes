@@ -93,11 +93,14 @@ export async function handleL10Auth(request, env, route) {
         return json({ error: "بيانات الدخول غير صحيحة" }, 401);
       }
       if (!await rate(env.DB, "l10-login-user:" + await hash(username), 10, 900000)) return json({ error: "محاولات كثيرة لهذا الحساب. حاول لاحقاً." }, 429, { "retry-after": "900" });
-      if (["owner", "admin", "editor"].includes(user.role_id) && Number(user.mfa_enabled) !== 1) return json({ error: "هذا الحساب ذو صلاحيات مرتفعة ويجب إعداد MFA قبل تسجيل الدخول." }, 503);
       const verified = await verifyPasswordHash(user.password_hash, b.password);
       if (!verified.valid) {
         await audit(env.DB, user.user_id, "login", "denied", "invalid_credentials", now);
         return json({ error: "بيانات الدخول غير صحيحة" }, 401);
+      }
+      if (["owner", "admin", "editor"].includes(user.role_id) && Number(user.mfa_enabled) !== 1) {
+        await audit(env.DB, user.user_id, "login", "denied", "privileged_mfa_missing", now);
+        return json({ error: "هذا الحساب ذو صلاحيات مرتفعة ويجب إعداد MFA قبل تسجيل الدخول." }, 503);
       }
       if (verified.upgradedHash) await env.DB.prepare("UPDATE admin_user_credentials SET password_hash=?,password_changed_at=? WHERE user_id=? AND password_hash=?").bind(verified.upgradedHash, now, user.user_id, user.password_hash).run();
       await env.DB.prepare("DELETE FROM admin_user_mfa_challenges WHERE expires_at<=? OR consumed_at IS NOT NULL").bind(now).run();
