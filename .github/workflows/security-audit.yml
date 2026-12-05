@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - "worker.js"
+      - "translations.mjs"
       - "passwords.js"
       - "mfa.js"
       - "styles.js"
@@ -16,6 +17,7 @@ on:
     branches: [main, "security/**"]
     paths:
       - "worker.js"
+      - "translations.mjs"
       - "passwords.js"
       - "mfa.js"
       - "styles.js"
@@ -47,11 +49,13 @@ jobs:
         with:
           node-version: "20"
       - name: JavaScript syntax validation
-        run: node --check worker.js && node --check passwords.js && node --check mfa.js && node --check styles.js && node --check tests/security-static.mjs && node --check tests/password-migration-simulation.mjs && node --check tests/css-browser-simulation.mjs && node --check tests/canonical-host.test.mjs
+        run: node --check worker.js && node --check translations.mjs && node --check tests/translations.test.mjs && node --check passwords.js && node --check mfa.js && node --check styles.js && node --check tests/security-static.mjs && node --check tests/password-migration-simulation.mjs && node --check tests/css-browser-simulation.mjs && node --check tests/canonical-host.test.mjs
       - name: Static source guardrails
         run: node tests/security-static.mjs
       - name: Canonical production hostname regression test
         run: node tests/canonical-host.test.mjs
+      - name: Arabic-English listing translation unit tests
+        run: node --test tests/translations.test.mjs
       - name: MFA cryptographic unit tests
         run: node --test tests/mfa.test.mjs
       - name: MFA D1 migration idempotence and constraint tests
