@@ -31,7 +31,7 @@ function absorbCookies(response) {
   }
 }
 const cookieHeader = () => [...cookieMap].map(([k,v]) => k + "=" + v).join("; ");
-async function call(path, { method = "GET", body, cookies = true, origin = base, fetchSite = "same-origin", ip } = {}) {
+async function call(path, { method = "GET", body, cookies = true, cookieOverride, origin = base, fetchSite = "same-origin", ip } = {}) {
   const headers = {};
   if (ip) headers["cf-connecting-ip"] = ip;
   if (body !== undefined) headers["content-type"] = "application/json";
@@ -39,7 +39,7 @@ async function call(path, { method = "GET", body, cookies = true, origin = base,
     headers.origin = origin;
     headers["sec-fetch-site"] = fetchSite;
   }
-  if (cookies && cookieMap.size) headers.cookie = cookieHeader();
+  if (cookies && (cookieOverride || cookieMap.size)) headers.cookie = cookieOverride || cookieHeader();
   const response = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: "manual" });
   absorbCookies(response);
   let data = {};
@@ -94,6 +94,34 @@ cookieMap.set("rh_device", savedDevice);
 cookieMap.set("rh_session", savedSession);
 const adminAccess = await call("/api/admin/security");
 assert(adminAccess.response.status === 200, "authenticated MFA session reaches admin security endpoint");
+const ownerIdentity = await call("/api/admin/me");
+assert(ownerIdentity.response.status === 200 && ownerIdentity.data.user?.role === "owner", "authenticated owner identity is resolved from the RBAC session");
+const ownerRoles = await call("/api/admin/roles");
+assert(ownerRoles.response.status === 200 && ownerRoles.data.roles?.length === 4 && ownerRoles.data.roles.some(role => role.key === "property_manager"), "RBAC role matrix is exposed to authorized owner");
+const ownerUsers = await call("/api/admin/users");
+assert(ownerUsers.response.status === 200 && ownerUsers.data.users?.some(user => user.username === "property-manager"), "owner can inventory named administrative identities");
+const ownerSessions = await call("/api/admin/sessions");
+assert(ownerSessions.response.status === 200 && ownerSessions.data.sessions?.some(item => item.current) && ownerSessions.data.sessions?.some(item => item.sessionId === credentials.managerSessionId), "session inventory lists current and other sessions without exposing bearer tokens");
+const managerCookies = "rh_session=" + credentials.managerSession + "; rh_device=" + credentials.managerDevice;
+const managerIdentity = await call("/api/admin/me", { cookieOverride: managerCookies });
+assert(managerIdentity.response.status === 200 && managerIdentity.data.user?.role === "property_manager", "synthetic least-privilege identity resolves the assigned role");
+const managerListingsRead = await call("/api/admin/listings?limit=1", { cookieOverride: managerCookies });
+assert(managerListingsRead.response.status === 200, "property manager can read listings within its permission set");
+const managerListingCreate = await call("/api/admin/listings", { method: "POST", body: { title: "Synthetic manager draft", location: "L9 lab", status: "draft" }, cookieOverride: managerCookies });
+assert(managerListingCreate.response.status === 200 && typeof managerListingCreate.data.id === "string", "property manager can create a draft listing when explicitly granted create permission");
+const managerListingDelete = await call("/api/admin/listings/" + managerListingCreate.data.id, { method: "DELETE", body: {}, cookieOverride: managerCookies });
+assert(managerListingDelete.response.status === 403, "property manager cannot delete listings without delete permission");
+const managerSecurity = await call("/api/admin/security", { cookieOverride: managerCookies });
+assert(managerSecurity.response.status === 403, "property manager cannot access security intelligence");
+const managerSessions = await call("/api/admin/sessions", { cookieOverride: managerCookies });
+assert(managerSessions.response.status === 403, "property manager cannot inspect administrative sessions");
+const managerRoleChange = await call("/api/admin/users/role", { method: "POST", body: { userId: 2, roleKey: "owner" }, cookieOverride: managerCookies });
+assert(managerRoleChange.response.status === 403, "property manager cannot escalate its own role or manage users");
+const revokeManagerSession = await call("/api/admin/sessions/revoke", { method: "POST", body: { sessionId: credentials.managerSessionId } });
+assert(revokeManagerSession.response.status === 200 && revokeManagerSession.data.ok === true, "owner can revoke a selected synthetic administrative session");
+const managerAfterRevoke = await call("/api/admin/listings?limit=1", { cookieOverride: managerCookies });
+assert(managerAfterRevoke.response.status === 401, "revoked administrative session is rejected on its next request");
+
 const status = await call("/api/admin/mfa/status");
 assert(status.response.status === 200 && status.data.enabled === true, "MFA status confirms enabled for synthetic admin");
 

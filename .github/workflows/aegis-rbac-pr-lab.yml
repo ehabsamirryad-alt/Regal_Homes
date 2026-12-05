@@ -1,0 +1,95 @@
+name: AEGIS synthetic RBAC and session PR lab
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "worker.js"
+      - "database/**"
+      - "tests/security-lab-l8.mjs"
+      - "tests/seed-security-lab-*.mjs"
+      - "wrangler.security-lab.toml"
+      - ".github/workflows/aegis-rbac-pr-lab.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aegis-rbac-pr-lab-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  synthetic-rbac-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      BASE_URL: http://127.0.0.1:8787
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "22.12.0"
+      - name: Build a fresh synthetic-only D1 database
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/schema.sql --config=wrangler.security-lab.toml
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/mfa-migration.sql --config=wrangler.security-lab.toml
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/migrations/20261205_aegis_rbac_sessions.sql --config=wrangler.security-lab.toml
+      - name: Seed ephemeral synthetic owner and MFA
+        run: |
+          set -euo pipefail
+          node tests/seed-security-lab-admin.mjs
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=/dev/shm/regal-l8-seed.sql --config=wrangler.security-lab.toml
+          node tests/seed-security-lab-rbac.mjs
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=/dev/shm/regal-rbac-seed.sql --config=wrangler.security-lab.toml
+      - name: Start local-only Worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          LAB_MFA_KEY="$(node -e 'const c=require("fs").readFileSync("/dev/shm/regal-l8-credentials.json","utf8");process.stdout.write(JSON.parse(c).rootKey)')"
+          npx --yes wrangler@4.171.0 dev --local --ip 127.0.0.1 --port 8787 --var "MFA_ENCRYPTION_KEY:$LAB_MFA_KEY" --config=wrangler.security-lab.toml > /tmp/aegis-rbac-worker.log 2>&1 &
+          echo $! > /tmp/aegis-rbac-worker.pid
+          for attempt in $(seq 1 30); do
+            if curl --connect-timeout 1 --max-time 2 --silent --fail http://127.0.0.1:8787/health >/dev/null; then
+              echo "Synthetic Worker ready on loopback."
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/aegis-rbac-worker.log
+          exit 1
+      - name: Verify public availability and anonymous denial
+        run: SECURITY_LEVEL=2 node tests/security-smoke.mjs
+      - name: Run RBAC, privilege-boundary and session-revocation attack chains
+        run: node tests/security-lab-l8.mjs
+      - name: Stop Worker and erase synthetic credentials
+        if: always()
+        shell: bash
+        run: |
+          if [ -f /tmp/aegis-rbac-worker.pid ]; then kill "$(cat /tmp/aegis-rbac-worker.pid)" 2>/dev/null || true; fi
+          rm -f /dev/shm/regal-l8-credentials.json /dev/shm/regal-l8-seed.sql /dev/shm/regal-rbac-seed.sql
+      - name: Publish sanitized AEGIS evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: aegis-rbac-pr-evidence-${{ github.run_id }}
+          path: |
+            /tmp/regal-l8-report.json
+            /tmp/aegis-rbac-worker.log
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: PR lab summary
+        if: always()
+        run: |
+          {
+            echo "## AEGIS synthetic RBAC lab"
+            echo "- Fresh local D1 schema; no production backup or secrets are used."
+            echo "- Synthetic owner and property-manager identities only."
+            echo "- Target is 127.0.0.1; no production Worker or D1 is contacted."
+            if [ -f /tmp/regal-l8-report.json ]; then cat /tmp/regal-l8-report.json; fi
+          } >> "$GITHUB_STEP_SUMMARY"

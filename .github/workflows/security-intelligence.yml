@@ -8,9 +8,16 @@ on:
     branches: [main]
     paths:
       - "worker.js"
+      - "index.html"
+      - "styles.js"
+      - "package.json"
       - "*.js"
       - "*.mjs"
       - "tests/**"
+      - "database/**"
+      - "wrangler.toml"
+      - "SECURITY-LAB.md"
+      - "SECURITY.md"
       - ".github/workflows/**"
       - ".github/dependabot.yml"
 
@@ -28,12 +35,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: "3.12"
       - name: Validate security test syntax and plaintext-export policy
@@ -43,6 +50,9 @@ jobs:
           node --check worker.js
           node --check tests/security-lab-l8.mjs
           node --check tests/seed-security-lab-admin.mjs
+          node --check tests/seed-security-lab-rbac.mjs
+          node --check tests/css-browser-simulation.mjs && node --check tests/aegis-visual-report.mjs
+          node --check tests/security-static.mjs
           node --check tests/security-workflow-guard.mjs
           node tests/security-workflow-guard.mjs
       - name: Install current Semgrep rules engine
@@ -69,6 +79,22 @@ jobs:
           if hard_errors:
               raise SystemExit("Semgrep reported scanner errors; inspect the JSON artifact.")
           PY
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: "1.25.5"
+      - name: Scan complete Git history for committed secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/aegis-bin
+          GOBIN=/tmp/aegis-bin go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          /tmp/aegis-bin/gitleaks git . --redact --report-format json --report-path /tmp/regal-gitleaks.json --exit-code 0
+          python - <<'PY'
+          import json, pathlib
+          p=pathlib.Path("/tmp/regal-gitleaks.json")
+          data=json.loads(p.read_text()) if p.exists() and p.stat().st_size else []
+          print(f"Gitleaks redacted findings: {len(data) if isinstance(data,list) else 'see report'}")
+          PY
       - name: Audit GitHub Actions workflows with zizmor
         shell: bash
         run: |
@@ -87,7 +113,7 @@ jobs:
           PY
       - name: Open or update daily security findings
         if: always()
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
         with:
           script: |
             const fs = require("fs");
@@ -102,7 +128,9 @@ jobs:
             const z = (Array.isArray(zizmor) ? zizmor : []).slice(0, 40).map(x =>
               `- [${x.determinations?.severity || "unknown"}] ${x.ident || "workflow finding"} — ${(x.locations || []).map(l => l.concrete?.path || l.symbolic?.key?.Local?.verbatim_path || "?").join(", ")}`
             );
-            const findings = [...s, ...z];
+            const gitleaks = fs.existsSync("/tmp/regal-gitleaks.json") ? JSON.parse(fs.readFileSync("/tmp/regal-gitleaks.json", "utf8")) : [];
+            const g = (Array.isArray(gitleaks) ? gitleaks : []).map(x => `- [secret] ${x.RuleID || x.Description || "secret pattern"} — ${x.File || "?"}:${x.StartLine || "?"} (value redacted)`);
+            const findings = [...s, ...z, ...g];
             if (!findings.length) {
               core.info("No source/workflow findings were returned by the available scanners.");
               return;
@@ -135,12 +163,13 @@ jobs:
             }
       - name: Publish audit artifacts
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: regal-homes-source-audit-${{ github.run_id }}
           path: |
             /tmp/regal-semgrep.json
             /tmp/regal-zizmor.json
+            /tmp/regal-gitleaks.json
           if-no-files-found: ignore
           retention-days: 30
       - name: Audit summary
@@ -151,6 +180,7 @@ jobs:
             echo "## REGAL HOMES source and workflow audit"
             echo "- Semgrep: current community rule registry (refreshed at run time)"
             echo "- zizmor: GitHub Actions workflow security review"
+            echo "- Gitleaks: full Git history secret scan with redacted evidence"
             echo "- Findings are evidence for review, not proof of exploitability"
             echo "- This job is read-only; it cannot edit or deploy production"
           } >> "$GITHUB_STEP_SUMMARY"

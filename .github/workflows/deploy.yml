@@ -28,10 +28,10 @@ jobs:
     if: ${{ !contains(github.event.head_commit.message || '', 'chore(sync):') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: "20"
       - name: Sync homepage into Worker source
@@ -46,6 +46,15 @@ jobs:
             git commit -m "chore(sync): update Worker PAGE from index.html"
             git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)" push
           fi
+      - name: Apply pending production D1 migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Deployment blocked: Cloudflare token is required for D1 migrations."
+            exit 1
+          fi
+          npx --yes wrangler@4 d1 migrations apply regal-homes-listings --remote
       - name: Deploy to Cloudflare
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

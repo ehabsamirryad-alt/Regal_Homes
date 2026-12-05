@@ -9,6 +9,18 @@
 - Login/setup and admin writes have rate limits. Password hashes use a shared PBKDF2-HMAC-SHA256 helper capped at the Cloudflare Workers WebCrypto ceiling of 100,000 iterations for new and accepted hashes; legacy 100,000-iteration hashes remain verifiable. Successful legacy login attempts use compare-and-swap persistence, read-after-write verification, and explicit security audit events.
 - D1 queries use bound parameters. Public search is limited to 100 characters; longer inputs receive HTTP 400. Unexpected listing-query failures are logged and return a controlled JSON error.
 
+## AEGIS access control and session operations
+- The AEGIS D1 migration bootstraps the existing administrator as the owner identity and installs four built-in roles: owner, property manager, security analyst, and auditor.
+- Worker routes check explicit role-permission grants server-side. The UI is not the security boundary.
+- Admin sessions receive random non-secret IDs and activity metadata. D1 stores only the SHA-256 session-token hash; session inventory never returns bearer tokens. IP and user-agent metadata is AES-256-GCM encrypted with a separate HKDF-derived key before persistence and decrypted only for callers with `sessions.read`.
+- The owner can inspect active sessions, revoke a selected session, revoke other sessions while preserving the current one, and revoke trusted devices.
+- The initial production identity remains the existing owner account. Staff-account creation is deliberately gated until independent per-user MFA enrollment, recovery and offboarding are implemented and tested; the synthetic property-manager identity exists only in isolated tests.
+- The deployment workflow applies pending D1 migrations before Worker code deployment. PR checks exercise the migration on a fresh synthetic-only local D1 database.
+
+## AEGIS visual and UX audit
+- A scheduled and PR-triggered Playwright workflow checks homepage and admin layouts in Chromium, Firefox and WebKit at desktop and mobile viewports.
+- It stores screenshots of the homepage, admin login, dashboard, security center, listings and account views, plus axe-core WCAG A/AA reports and a human-readable UX findings report as short-retention evidence. Full Git history is scanned by pinned Gitleaks; Semgrep and zizmor reports are retained as evidence. These are repository-rendered pages with synthetic API responses, not authenticated recordings of production user data.
+
 ## Layered tests
 - `tests/security-static.mjs`: static guardrails for route authorization, CSRF, cookie flags, CSP nonces, password-hash migration, external CSS, and unsafe code patterns.
 - `tests/password-migration-simulation.mjs`: simulations for legacy/new hash verification, wrong passwords, malformed hashes, migration persistence, and concurrent updates.

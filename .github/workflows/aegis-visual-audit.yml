@@ -1,0 +1,110 @@
+name: AEGIS visual UX and browser audit
+
+on:
+  schedule:
+    - cron: "30 7 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "worker.js"
+      - "package.json"
+      - "styles.js"
+      - "tests/css-browser-simulation.mjs"
+      - "tests/aegis-visual-report.mjs"
+      - "tests/security-static.mjs"
+      - ".github/workflows/aegis-visual-audit.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "worker.js"
+      - "styles.js"
+      - "tests/css-browser-simulation.mjs"
+      - "tests/security-static.mjs"
+      - ".github/workflows/aegis-visual-audit.yml"
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: aegis-visual-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser-visual-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "22.12.0"
+      - name: Install current Playwright and browser engines
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund
+          test -s package-lock.json
+          npx playwright install --with-deps chromium firefox webkit
+      - name: Run responsive UI, navigation and browser checks
+        env:
+          AEGIS_SCREENSHOT_DIR: /tmp/aegis-visual
+        run: node tests/css-browser-simulation.mjs
+      - name: Compile accessibility findings into actionable report
+        if: always()
+        env:
+          AEGIS_SCREENSHOT_DIR: /tmp/aegis-visual
+        run: node tests/aegis-visual-report.mjs
+      - name: Report visual UX findings on main
+        if: always() && github.ref == 'refs/heads/main'
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        with:
+          script: |
+            const fs = require("fs");
+            const path = "/tmp/aegis-visual-report.md
+            package-lock.json";
+            if (!fs.existsSync(path)) { core.warning("No AEGIS visual report was generated."); return; }
+            const body = fs.readFileSync(path, "utf8");
+            const title = "REGAL HOMES AEGIS visual UX findings";
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner, repo: context.repo.repo, state: "open", per_page: 100
+            });
+            const existing = issues.find(i => i.title === title && !i.pull_request);
+            const runUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const fullBody = body + "\n\nEvidence run: " + runUrl + "\nFindings are proposals for human review; no UI or production code is auto-modified.";
+            if (existing) {
+              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: existing.number, body: fullBody });
+            } else if (/Accessibility violations: [1-9]/.test(body)) {
+              await github.rest.issues.create({ owner: context.repo.owner, repo: context.repo.repo, title, body: fullBody });
+            } else {
+              core.info("No accessibility violations; no issue created.");
+            }
+      - name: Publish visual evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: aegis-visual-evidence-${{ github.run_id }}
+          path: |
+            /tmp/aegis-visual/*.png
+            /tmp/aegis-visual/*.json
+            /tmp/aegis-visual-report.md
+            package-lock.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Visual audit summary
+        if: always()
+        run: |
+          {
+            echo "## AEGIS visual UX audit"
+            echo "- Public homepage: desktop and mobile"
+            echo "- Admin login: desktop and mobile"
+            echo "- Admin dashboard, security center, listings and account protection: desktop and mobile"
+            echo "- Browser engines: Chromium, Firefox and WebKit"
+            echo "- axe-core WCAG A/AA findings are compiled into a human-readable report and recorded as JSON evidence; they are not silently auto-fixed."
+            if [ -f /tmp/aegis-visual-report.md ]; then cat /tmp/aegis-visual-report.md; fi
+            echo "- Screenshots and reports use synthetic/static UI evidence; production credentials and production data are not used."
+          } >> "$GITHUB_STEP_SUMMARY"
