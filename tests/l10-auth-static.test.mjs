@@ -89,3 +89,12 @@ test("Cookie-authenticated mutations require exact same-origin JSON requests", (
   assert.match(worker, /if\(!origin\|\|origin!==u\.origin\|\|site===\"cross-site\"\)return new Response\(\"Forbidden\",\{status:403/);
   assert.match(worker, /if\(!ct\.toLowerCase\(\)\.includes\(\"application\/json\"\)\)return new Response\(\"Unsupported Media Type\",\{status:415/);
 });
+
+
+test("Bootstrap owner rollback credentials and MFA state stay synchronized with legacy storage", () => {
+  assert.match(auth, /current\.user_id === "owner"[\s\S]*UPDATE admin_config SET password_hash/);
+  assert.match(auth, /row\.user_id === "owner"[\s\S]*UPDATE admin_mfa_config SET last_totp_counter/);
+  assert.match(auth, /row\.user_id === "owner"[\s\S]*UPDATE admin_mfa_recovery_codes SET used_at/);
+  assert.match(auth, /current\.user_id === "owner"[\s\S]*INSERT INTO admin_mfa_config/);
+  assert.match(auth, /DELETE FROM admin_mfa_recovery_codes/);
+});
