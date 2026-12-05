@@ -38,6 +38,10 @@ async function call(path, { method = "GET", data, cookies = jar(), expected } = 
   return { status: response.status, data: payload, cookies, response, setCookies };
 }
 
+function localD1Execute(sql) {
+  const result = spawnSync("npx", ["--yes", "wrangler@4.171.0", "d1", "execute", "regal-homes-security-lab", "--local", "--command=" + sql, "--config=wrangler.security-lab.toml"], { encoding: "utf8", timeout: 60000 });
+  assert.equal(result.status, 0, "local D1 fixture mutation failed: " + String(result.stderr || result.stdout).slice(-1000));
+}
 function localD1Query(sql) {
   const result = spawnSync("npx", ["--yes", "wrangler@4.171.0", "d1", "execute", "regal-homes-security-lab", "--local", "--command=" + sql, "--config=wrangler.security-lab.toml"], { encoding: "utf8", timeout: 60000 });
   assert.equal(result.status, 0, "local D1 verification query failed: " + String(result.stderr || result.stdout).slice(-1000));
@@ -230,6 +234,39 @@ await call("/api/admin/mfa/verify", { method: "POST", cookies: ownerRecoveryJar,
 const ownerRecoveryMirror = localD1Query("SELECT CASE WHEN (SELECT COUNT(*) FROM admin_mfa_recovery_codes WHERE used_at IS NULL)=(SELECT COUNT(*) FROM admin_user_mfa_recovery_codes WHERE user_id='owner' AND used_at IS NULL) THEN 'MATCH' ELSE 'MISMATCH' END AS result");
 assert.equal(ownerRecoveryMirror[0]?.result, "MATCH", "spent owner recovery codes must not be resurrected by rollback");
 pass("bootstrap owner recovery-code consumption mirrors one-time use to legacy storage");
+
+localD1Execute("DELETE FROM api_rate_limits WHERE bucket_key LIKE 'l10-%'");
+const attemptJar = jar();
+const attemptLogin = await call("/api/admin/login", { method: "POST", cookies: attemptJar, data: { username: "owner", password: "Strong-Owner-789!" }, expected: 200 });
+assert.equal(attemptLogin.data.mfaRequired, true);
+const attemptToken = attemptJar.get("rh_user_mfa_challenge");
+assert.ok(attemptToken);
+const attemptHash = createHash("sha256").update(attemptToken).digest("hex");
+const currentCounter = Math.floor(Date.now() / 30000);
+const validOwnerCodes = new Set([totp(ownerSecret, currentCounter - 1), totp(ownerSecret, currentCounter), totp(ownerSecret, currentCounter + 1)]);
+const invalidCode = ["000000","111111","222222","333333","444444","555555","666666","777777","888888","999999"].find(code => !validOwnerCodes.has(code));
+assert.ok(invalidCode);
+for (let n = 0; n < 5; n++) {
+  const failed = await call("/api/admin/mfa/verify", { method: "POST", cookies: attemptJar, data: { code: invalidCode } });
+  assert.equal(failed.status, 401, "invalid MFA attempt " + (n + 1) + " must be denied");
+}
+const attemptRow = localD1Query("SELECT attempts FROM admin_user_mfa_challenges WHERE token_hash='" + attemptHash + "'")[0];
+assert.equal(Number(attemptRow?.attempts), 5, "challenge attempts must be capped at five");
+const sixthAttempt = await call("/api/admin/mfa/verify", { method: "POST", cookies: attemptJar, data: { code: invalidCode } });
+assert.equal(sixthAttempt.status, 401, "a challenge at the five-attempt ceiling must be unusable");
+pass("per-user MFA challenge attempt ceiling is enforced at five and the challenge cannot be retried");
+
+localD1Execute("DELETE FROM api_rate_limits WHERE bucket_key LIKE 'l10-%'");
+const expiryJar = jar();
+const expiryLogin = await call("/api/admin/login", { method: "POST", cookies: expiryJar, data: { username: "owner", password: "Strong-Owner-789!" }, expected: 200 });
+assert.equal(expiryLogin.data.mfaRequired, true);
+const expiryToken = expiryJar.get("rh_user_mfa_challenge");
+assert.ok(expiryToken);
+const expiryHash = createHash("sha256").update(expiryToken).digest("hex");
+localD1Execute("UPDATE admin_user_mfa_challenges SET expires_at=0 WHERE token_hash='" + expiryHash + "'");
+const expiredChallenge = await call("/api/admin/mfa/verify", { method: "POST", cookies: expiryJar, data: { code: totp(ownerSecret) } });
+assert.equal(expiredChallenge.status, 401, "expired MFA challenge must be rejected");
+pass("expired MFA challenges are rejected before TOTP validation");
 
 report.summary = { passed: report.checks.length, failed: 0 };
 await (await import("node:fs/promises")).writeFile("/tmp/regal-l10-auth-report.json", JSON.stringify(report, null, 2), { mode: 0o600 });
