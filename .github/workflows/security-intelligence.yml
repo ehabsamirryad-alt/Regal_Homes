@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - "worker.js"
+      - "package.json"
       - "*.js"
       - "*.mjs"
       - "tests/**"
