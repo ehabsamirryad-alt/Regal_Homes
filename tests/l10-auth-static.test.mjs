@@ -103,7 +103,7 @@ test("Bootstrap owner rollback credentials and MFA state stay synchronized with 
 
 
 test("Emergency code rollback invalidates every session and trusted device without deleting L10 identity data", () => {
-  assert.match(rollback, /DELETE FROM admin_sessions/);
+  assert.match(rollback, /UPDATE admin_sessions SET revoked_at/);
   assert.match(rollback, /UPDATE trusted_devices SET revoked=1/);
   assert.match(rollback, /DELETE FROM admin_user_mfa_challenges/);
   assert.match(rollback, /DELETE FROM admin_user_mfa_enrollments/);
