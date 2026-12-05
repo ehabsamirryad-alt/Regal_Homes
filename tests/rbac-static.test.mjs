@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 const worker = await readFile(new URL("../worker.js", import.meta.url), "utf8");
 const migration = await readFile(new URL("../database/rbac-session-revocation.sql", import.meta.url), "utf8");
 const sentinelMigration = await readFile(new URL("../database/sentinel-activity.sql", import.meta.url), "utf8");
+const wrangler = await readFile(new URL("../wrangler.toml", import.meta.url), "utf8");
 
 test("RBAC denies access unless an explicit role-permission grant exists", () => {
   assert.match(worker, /const hasPermission=async\(permissionId\)=>[\s\S]*?allowed=1/);
@@ -55,4 +56,9 @@ test("Minute monitor stores deduplicated advisory findings without self-modifyin
   assert.match(worker, /async function upsertSentinelFinding/);
   assert.match(sentinelMigration, /fingerprint TEXT NOT NULL UNIQUE/);
   assert.match(worker, /لا يغيّر الكود أو الصلاحيات ولا ينشر تحديثات تلقائياً/);
+});
+
+test("Worker cron is configured for minute-level runtime monitoring", () => {
+  assert.match(wrangler, /crons\s*=\s*\[\s*"\* \* \* \* \*"\s*\]/);
+  assert.match(worker, /async scheduled\(controller,env,ctx\)/);
 });
