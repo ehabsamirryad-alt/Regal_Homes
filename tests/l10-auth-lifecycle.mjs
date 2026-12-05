@@ -56,6 +56,11 @@ async function login(username, password, cookies = jar(), secondFactor = true) {
   if (first.status !== 200 || !first.data.mfaRequired || !secondFactor) return first;
   const challenge = cookies.get("rh_user_mfa_challenge");
   assert.ok(challenge, "per-user MFA challenge cookie missing");
+  if (!/^[a-z0-9._-]{3,40}$/i.test(username)) throw new Error("Unexpected synthetic test username");
+  const state = localD1Query("SELECT m.last_totp_counter FROM admin_users u JOIN admin_user_mfa m ON m.user_id=u.user_id WHERE lower(u.username)='" + username.toLowerCase() + "'")[0];
+  const lastCounter = Number(state?.last_totp_counter ?? -1);
+  // The preceding RBAC suite shares this disposable Owner identity; wait until the current counter is strictly newer than the last accepted counter.
+  while (Math.floor(Date.now() / 30000) <= lastCounter) await new Promise(resolve => setTimeout(resolve, 250));
   const counter = Math.floor(Date.now() / 30000);
   const code = totp(username === "owner" ? ownerSecret : userSecret, counter);
   const verify = await call("/api/admin/mfa/verify", { method: "POST", data: { code }, cookies, expected: 200 });
@@ -89,7 +94,7 @@ pass("new account must change temporary password; prior session is revoked");
 await call("/api/admin/login", { method: "POST", cookies: user, data: { username: "lab.viewer", password: "Strong-Viewer-456!" }, expected: 200 });
 const enroll = await call("/api/admin/mfa/enroll/start", { method: "POST", cookies: user, data: { password: "Strong-Viewer-456!" }, expected: 200 });
 userSecret = enroll.data.secret;
-const recoveryCodes = (await call("/api/admin/mfa/enroll/confirm", { method: "POST", cookies: user, data: { code: totp(userSecret, Math.floor(Date.now() / 30000) - 1) }, expected: 200 })).data.recoveryCodes;
+const recoveryCodes = (await call("/api/admin/mfa/enroll/confirm", { method: "POST", cookies: user, data: { code: totp(userSecret, Math.floor(Date.now() / 30000) + 1) }, expected: 200 })).data.recoveryCodes;
 assert.equal(recoveryCodes.length, 10);
 assert.equal((await call("/api/admin/rbac/me", { cookies: user })).status, 401);
 pass("independent AES-GCM TOTP enrollment creates ten one-time recovery codes and revokes pre-MFA sessions");
@@ -245,7 +250,7 @@ pass("bootstrap owner TOTP verification mirrors the replay counter to legacy MFA
 
 const ownerEnroll = await call("/api/admin/mfa/enroll/start", { method: "POST", cookies: ownerAfterPasswordChange, data: { password: "Strong-Owner-789!" }, expected: 200 });
 ownerSecret = ownerEnroll.data.secret;
-const ownerEnrollConfirm = await call("/api/admin/mfa/enroll/confirm", { method: "POST", cookies: ownerAfterPasswordChange, data: { code: totp(ownerSecret, Math.floor(Date.now() / 30000) - 1) }, expected: 200 });
+const ownerEnrollConfirm = await call("/api/admin/mfa/enroll/confirm", { method: "POST", cookies: ownerAfterPasswordChange, data: { code: totp(ownerSecret, Math.floor(Date.now() / 30000) + 1) }, expected: 200 });
 assert.equal(ownerEnrollConfirm.data.recoveryCodes.length, 10);
 const ownerMfaMirror = localD1Query("SELECT CASE WHEN (SELECT secret_ciphertext FROM admin_mfa_config WHERE id=1)=(SELECT secret_ciphertext FROM admin_user_mfa WHERE user_id='owner') AND (SELECT COUNT(*) FROM admin_mfa_recovery_codes)=(SELECT COUNT(*) FROM admin_user_mfa_recovery_codes WHERE user_id='owner') THEN 'MATCH' ELSE 'MISMATCH' END AS result");
 assert.equal(ownerMfaMirror[0]?.result, "MATCH", "owner MFA secret and recovery set must remain rollback-compatible");
