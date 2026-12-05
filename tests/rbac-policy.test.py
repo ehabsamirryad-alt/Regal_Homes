@@ -108,12 +108,12 @@ try:
     l10_db.execute("UPDATE admin_users SET enabled=0 WHERE user_id='owner'")
     raise AssertionError("last enabled owner could be disabled")
 except sqlite3.IntegrityError as error:
-    assert "last enabled owner" in str(error)
+    assert "bootstrap owner identity" in str(error)
 try:
     l10_db.execute("UPDATE admin_users SET role_id='admin' WHERE user_id='owner'")
     raise AssertionError("last enabled owner could be demoted")
 except sqlite3.IntegrityError as error:
-    assert "last enabled owner" in str(error)
+    assert "bootstrap owner identity" in str(error)
 try:
     l10_db.execute(
         "INSERT INTO admin_users(user_id,username,display_name,role_id,enabled,created_at,updated_at) VALUES('owner-2','owner2','Second owner','owner',1,300,300)"
