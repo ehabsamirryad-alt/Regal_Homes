@@ -113,7 +113,9 @@ try {
   const legacySession = query("SELECT user_id,session_id,mfa_verified,revoked_at FROM admin_sessions");
   assert.equal(legacySession.length, 1);
   assert.equal(legacySession[0].user_id, "owner");
-  assert.equal(legacySession[0].session_id, null);
+  assert.ok(typeof legacySession[0].session_id === "string" && legacySession[0].session_id.length === 32, "legacy Worker sessions receive a generated L10 session identifier");
+  assert.ok(Number(legacySession[0].created_at) > 0);
+  assert.ok(Number(legacySession[0].last_seen) > 0);
   assert.equal(Number(legacySession[0].mfa_verified), 1);
   assert.equal(legacySession[0].revoked_at, null);
 
