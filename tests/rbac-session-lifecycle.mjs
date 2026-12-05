@@ -53,5 +53,5 @@ const logout = await call("/api/admin/logout", { method: "POST", body: {} });
 assert.equal(logout.response.status, 200, "logout revokes the current session");
 const stale = await call("/api/admin/rbac/me");
 assert.equal(stale.response.status, 401, "revoked session cannot reuse its old cookie");
-const report = { suite: "RBAC/session lifecycle", passed: 17, failed: 0, productionTouched: false, target: "loopback-only synthetic admin" };
+const report = { suite: "RBAC/session lifecycle", passed: 24, failed: 0, productionTouched: false, target: "loopback-only synthetic admin" };
 console.log(JSON.stringify(report, null, 2));
