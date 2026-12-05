@@ -8,47 +8,67 @@ test("detects Arabic and English listing fields",()=>{
   assert.equal(detectTextLanguage("125 ²"),null);
 });
 
-test("splits translation requests below the provider UTF-8 byte limit",()=>{
-  const chunks=splitTranslationText("شقة فاخرة في مدينتي ".repeat(100),450);
+test("splits long text below Azure Translator's 50,000-character request ceiling",()=>{
+  const text="شقة فاخرة في مدينتي ".repeat(3000);
+  const chunks=splitTranslationText(text,45000);
   assert.ok(chunks.length>1);
-  for(const chunk of chunks) assert.ok(new TextEncoder().encode(chunk).length<=450);
-  assert.equal(chunks.join(""),"شقة فاخرة في مدينتي ".repeat(100));
+  for(const chunk of chunks) assert.ok(chunk.length<=45000);
+  assert.equal(chunks.join(""),text);
 });
 
-test("translates Arabic text into English and sends a bounded request",async()=>{
-  const calls=[];
-  const fakeFetch=async(url)=>{
-    const parsed=new URL(url);calls.push(parsed);
-    return {ok:true,json:async()=>({responseStatus:200,responseData:{translatedText:"Luxury apartment in Madinaty"}})};
+test("translates Arabic listing text into English through Azure Translator",async()=>{
+  let calls=0;
+  const fakeFetch=async(url,options)=>{
+    calls++;
+    const parsed=new URL(url);
+    assert.equal(parsed.searchParams.get("from"),"ar");
+    assert.equal(parsed.searchParams.get("to"),"en");
+    assert.equal(options.headers["Ocp-Apim-Subscription-Key"],"test-secret");
+    assert.equal(JSON.parse(options.body)[0].text,"شقة فاخرة في مدينتي");
+    return {ok:true,json:async()=>[{translations:[{text:"Luxury apartment in Madinaty",to:"en"}]}]};
   };
-  const result=await translateText("شقة فاخرة في مدينتي","en",fakeFetch);
+  const result=await translateText("شقة فاخرة في مدينتي","en",fakeFetch,{MICROSOFT_TRANSLATOR_KEY:"test-secret"});
   assert.equal(result,"Luxury apartment in Madinaty");
-  assert.equal(calls.length,1);
-  assert.equal(calls[0].searchParams.get("langpair"),"ar|en");
-  assert.ok(new TextEncoder().encode(calls[0].searchParams.get("q")).length<=450);
+  assert.equal(calls,1);
 });
 
-test("translates English listing text into Arabic",async()=>{const fakeFetch=async url=>({ok:true,json:async()=>({responseStatus:200,responseData:{translatedText:"شقة للبيع في مدينتي"}})});const result=await translateText("Apartment for sale in Madinaty","ar",fakeFetch);assert.equal(result,"شقة للبيع في مدينتي");});
+test("translates English listing text into Arabic and sends optional Azure region",async()=>{
+  let calls=0;
+  const fakeFetch=async(url,options)=>{
+    calls++;
+    assert.equal(options.headers["Ocp-Apim-Subscription-Key"],"test-secret");
+    assert.equal(options.headers["Ocp-Apim-Subscription-Region"],"eastus");
+    return {ok:true,json:async()=>[{translations:[{text:"شقة للبيع في مدينتي",to:"ar"}]}]};
+  };
+  const result=await translateText("Apartment for sale in Madinaty","ar",fakeFetch,{MICROSOFT_TRANSLATOR_KEY:"test-secret",MICROSOFT_TRANSLATOR_REGION:"eastus"});
+  assert.equal(result,"شقة للبيع في مدينتي");
+  assert.equal(calls,1);
+});
 
 test("does not call a provider when a field is already in the requested language",async()=>{
   let called=false;
-  const result=await translateText("Apartment for sale","en",async()=>{called=true;throw new Error("unexpected");});
+  const result=await translateText("Apartment for sale","en",async()=>{called=true;throw new Error("unexpected");},{});
   assert.equal(result,"Apartment for sale");
   assert.equal(called,false);
 });
 
-test("uses Microsoft Translator F0 when a Worker secret is configured",async()=>{
-  let calls=0;
-  const fakeFetch=async(url,options)=>{calls++;assert.ok(url.startsWith("https://api.cognitive.microsofttranslator.com/translate?"));assert.equal(options.headers["Ocp-Apim-Subscription-Key"],"test-secret");assert.equal(options.headers["Ocp-Apim-Subscription-Region"],"eastus");assert.equal(JSON.parse(options.body)[0].text,"Apartment for sale");return {ok:true,json:async()=>[{translations:[{text:"شقة للبيع",to:"ar"}]}]};};
-  const result=await translateText("Apartment for sale","ar",fakeFetch,"",{MICROSOFT_TRANSLATOR_KEY:"test-secret",MICROSOFT_TRANSLATOR_REGION:"eastus"});
-  assert.equal(result,"شقة للبيع");assert.equal(calls,1);
+test("does not send listing text to third-party public mirrors when the Azure secret is missing",async()=>{
+  let called=false;
+  await assert.rejects(
+    translateText("Apartment for sale","ar",async()=>{called=true;throw new Error("unexpected");},{}),
+    /translation_provider_not_configured/
+  );
+  assert.equal(called,false);
 });
 
-test("falls back to LibreTranslate when MyMemory blocks the Worker request",async()=>{const calls=[];const fakeFetch=async(url,options)=>{calls.push({url,options});if(url.includes("mymemory.translated.net"))return {ok:false,status:403};return {ok:true,json:async()=>({translatedText:"شقة للبيع في مدينتي"})};};const result=await translateText("Apartment for sale in Madinaty","ar",fakeFetch);assert.equal(result,"شقة للبيع في مدينتي");assert.equal(calls.length,2);assert.ok(calls[1].url.includes("libretranslate.de/translate"));assert.equal(JSON.parse(calls[1].options.body).source,"en");assert.equal(JSON.parse(calls[1].options.body).target,"ar");});
-
-test("provider quota and service errors fail safely instead of caching source text as a translation",async()=>{
+test("rejects provider errors instead of caching source text as a translation",async()=>{
   await assert.rejects(
-    translateText("شقة للبيع","en",async url=>url.includes("mymemory.translated.net")?({ok:true,json:async()=>({responseStatus:429,responseDetails:"quota exceeded"})}):url.includes("libretranslate.de")?({ok:false,status:403}):({ok:false,status:503})),
-    /translation_providers_failed:mymemory_rejected_request:libretranslate_http_403\|libretranslate_http_503/
+    translateText("Apartment for sale","ar",async()=>({ok:false,status:401}),{MICROSOFT_TRANSLATOR_KEY:"bad-secret"}),
+    /azure_translator_http_401/
   );
+});
+
+test("strips HTML tags from translated output",async()=>{
+  const result=await translateText("Apartment for sale","ar",async()=>({ok:true,json:async()=>[{translations:[{text:"<b>شقة للبيع</b>",to:"ar"}]}]}),{MICROSOFT_TRANSLATOR_KEY:"test-secret"});
+  assert.equal(result,"شقة للبيع");
 });
