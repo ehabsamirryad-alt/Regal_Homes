@@ -156,7 +156,6 @@ try {
     await adminPage.locator('link[href*="admin=1"]').evaluate(el => el.sheet || new Promise((resolve, reject) => { el.addEventListener("load", resolve, { once: true }); el.addEventListener("error", reject, { once: true }); }));
     if (engineName === "chromium") await adminPage.screenshot({ path: screenshotDir + "/admin-login-" + viewport.width + "x" + viewport.height + ".png", fullPage: true });
     await adminPage.evaluate(() => window.show());
-    if (engineName === "chromium") { await runAegisA11yAudit(adminPage, "admin-dashboard", viewport.width); await adminPage.screenshot({ path: screenshotDir + "/admin-dashboard-" + viewport.width + "x" + viewport.height + ".png", fullPage: true }); }
     assert.equal(await adminPage.locator(".admin-auth-wrap").evaluate(el => getComputedStyle(el).display), "none");
     assert.notEqual(await adminPage.locator("#app").evaluate(el => getComputedStyle(el).display), "none");
     const adminStyles = await adminPage.evaluate(() => {
@@ -181,6 +180,7 @@ try {
     assert.equal(adminStyles.inlineStyles, 0);
     assert.equal(adminStyles.inlineStyleBlocks, 0);
     assert.equal(adminStyles.horizontalOverflow, false);
+    if (engineName === "chromium") { await adminPage.screenshot({ path: screenshotDir + "/admin-dashboard-" + viewport.width + "x" + viewport.height + ".png", fullPage: true }); await runAegisA11yAudit(adminPage, "admin-dashboard", viewport.width); }
     await adminPage.locator('[data-admin-tab="security"]').first().click();
     assert.equal(await adminPage.locator('[data-admin-panel="security"]').evaluate(el => el.hidden), false);
     assert.equal(await adminPage.locator('[data-admin-panel="dashboard"]').evaluate(el => el.hidden), true);
