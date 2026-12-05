@@ -65,6 +65,20 @@ if (!restore.includes("/dev/shm/regal-homes-d1.sql.enc") ||
     !restore.includes("rm -f /dev/shm/regal-homes-restore.sql")) {
   failures.push("restore drill must use and clean up RAM-backed plaintext temporary storage");
 }
+const deploy = await readFile(".github/workflows/deploy.yml", "utf8");
+const wrangler = await readFile("wrangler.toml", "utf8");
+if (!wrangler.includes('migrations_dir = "database/migrations"')) {
+  failures.push("wrangler.toml: D1 migrations directory must be configured");
+}
+const migrationStep = deploy.indexOf("d1 migrations apply regal-homes-listings --remote");
+const deployStep = deploy.indexOf("npx --yes wrangler@4 deploy");
+if (migrationStep < 0 || deployStep < 0 || migrationStep > deployStep) {
+  failures.push("production deployment must apply pending D1 migrations before deploying Worker code");
+}
+for (const required of ["admin_roles", "admin_role_permissions", "admin_users", "admin_sessions"]) {
+  const migration = await readFile("database/migrations/20261205_aegis_rbac_sessions.sql", "utf8");
+  if (!migration.includes("CREATE TABLE " + required)) failures.push("AEGIS migration missing " + required);
+}
 if (/actions\/upload-artifact@/.test(backup)) {
   failures.push("encrypted backup workflow must never upload artifacts");
 }
