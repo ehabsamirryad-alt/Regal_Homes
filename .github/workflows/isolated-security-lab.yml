@@ -60,13 +60,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npx --yes wrangler@4 d1 execute regal-homes-security-lab --local --file=/tmp/regal-homes-security-lab.sql --config=wrangler.security-lab.toml
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=/tmp/regal-homes-security-lab.sql --config=wrangler.security-lab.toml
           rm -f /tmp/regal-homes-security-lab.sql
       - name: Start isolated local Worker
         shell: bash
         run: |
           set -euo pipefail
-          npx --yes wrangler@4 dev --local --ip 127.0.0.1 --port 8787 --config=wrangler.security-lab.toml > /tmp/regal-homes-security-lab-worker.log 2>&1 &
+          npx --yes wrangler@4.171.0 dev --local --ip 127.0.0.1 --port 8787 --config=wrangler.security-lab.toml > /tmp/regal-homes-security-lab-worker.log 2>&1 &
           echo $! > /tmp/regal-homes-security-lab-worker.pid
           worker_pid="$(cat /tmp/regal-homes-security-lab-worker.pid)"
           for attempt in $(seq 1 30); do
