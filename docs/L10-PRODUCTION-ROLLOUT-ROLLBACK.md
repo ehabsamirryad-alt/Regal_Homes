@@ -16,6 +16,9 @@ A read-only D1 schema and count inspection confirmed:
 - Six listings are published.
 - The live legacy schema contains 16 application tables. The pre-L10 `admin_sessions` columns are exactly `token_hash`, `expires_at`, `mfa_verified`, and `device_token_hash`.
 - The L10/RBAC identity tables are absent before migration.
+- The one existing session is MFA-verified, unexpired, and its device-token hash matches an active trusted-device row (counts only; no token material was selected).
+- The production Worker settings expose the required `DB` D1 binding and `MFA_ENCRYPTION_KEY` secret binding. Secret values were not requested or displayed.
+- The current deployed Worker remains the legacy release; the L10 branch has not been deployed.
 
 The CI legacy fixture now reproduces all 16 application table definitions (with synthetic rows only), asserts the exact legacy session columns, preserves six synthetic published listings through migration, and boots the actual Worker against that migrated D1 for the RBAC and L10 lifecycle suites. This is stronger than testing the Worker only against a fresh L10 schema.
 
