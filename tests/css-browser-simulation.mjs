@@ -66,8 +66,25 @@ const server = createServer((req, res) => {
     return;
   }
   if (url.pathname.startsWith("/api/")) {
+    const now = Date.now();
+    const roles = [
+      { key: "owner", name: "مالك النظام", description: "صلاحيات كاملة", permissions: ["listings.read","listings.create","listings.update","listings.delete","security.read","devices.read","devices.revoke","sessions.read","sessions.revoke","roles.read","users.manage","account.mfa.manage"] },
+      { key: "property_manager", name: "مدير العقارات", description: "إدارة العقارات دون مركز الحماية", permissions: ["listings.read","listings.create","listings.update"] },
+      { key: "security_analyst", name: "محلل أمني", description: "قراءة الأحداث والأجهزة والجلسات", permissions: ["security.read","devices.read","sessions.read"] },
+      { key: "auditor", name: "مراجع", description: "قراءة التقارير دون تنفيذ تغييرات", permissions: ["listings.read","security.read","devices.read","sessions.read","roles.read"] }
+    ];
+    let payload = { items: [], total: 0, events: [], devices: [], visits: [], visitStats: { total: 12, owner: 2, visitors: 10 }, stats: { events: 3, high: 0, devices: 2 } };
+    if (url.pathname === "/api/admin/me") payload = { user: { id: 1, username: "owner", displayName: "Synthetic Owner", role: "owner" }, permissions: roles[0].permissions };
+    else if (url.pathname === "/api/admin/roles") payload = { roles };
+    else if (url.pathname === "/api/admin/users") payload = { users: [{ id: 1, username: "owner", display_name: "Synthetic Owner", role_key: "owner", active: 1 }, { id: 2, username: "property-manager", display_name: "Synthetic Property Manager", role_key: "property_manager", active: 1 }] };
+    else if (url.pathname === "/api/admin/sessions") payload = { sessions: [
+      { sessionId: "synthetic-owner-session", userId: 1, username: "owner", displayName: "Synthetic Owner", role: "owner", createdAt: now-3600000, lastSeen: now, expiresAt: now+3600000, ip: "203.0.113.10", userAgent: "Synthetic Chromium desktop", deviceLabel: "Trusted Chrome", current: true },
+      { sessionId: "synthetic-manager-session", userId: 2, username: "property-manager", displayName: "Synthetic Property Manager", role: "property_manager", createdAt: now-7200000, lastSeen: now-900000, expiresAt: now+1800000, ip: "203.0.113.22", userAgent: "Synthetic Android browser", deviceLabel: "Manager Android", current: false }
+    ] };
+    else if (url.pathname === "/api/admin/security") payload = { events: [{ event_type: "login_success", severity: "info", created_at: now-60000, detail: "Synthetic successful login" }, { event_type: "admin_session_revoked", severity: "medium", created_at: now-120000, detail: "Synthetic session revocation" }, { event_type: "unauthorized_admin_api", severity: "info", created_at: now-180000, detail: "Synthetic denied request" }], devices: [{ id: "synthetic-device-1", label: "Trusted Chrome", first_ip: "203.0.113.10", last_ip: "203.0.113.10", last_seen: now, revoked: 0 }], visits: [], visitStats: { total: 12, owner: 2, visitors: 10 }, stats: { events: 3, high: 0, devices: 2 } };
+    else if (url.pathname === "/api/admin/mfa/status") payload = { available: true, enabled: true, recoveryCodesRemaining: 8 };
     res.writeHead(200, { ...headers, "content-type": "application/json" });
-    res.end(JSON.stringify({ items: [], total: 0, events: [], devices: [], visits: [], visitStats: {}, stats: {} }));
+    res.end(JSON.stringify(payload));
     return;
   }
   res.writeHead(404, headers);
