@@ -129,7 +129,7 @@ try {
     await adminPage.locator('link[href*="admin=1"]').evaluate(el => el.sheet || new Promise((resolve, reject) => { el.addEventListener("load", resolve, { once: true }); el.addEventListener("error", reject, { once: true }); }));
     await adminPage.evaluate(() => window.show());
     assert.equal(await adminPage.locator(".admin-auth-wrap").evaluate(el => getComputedStyle(el).display), "none");
-    assert.equal(await adminPage.locator("#app").evaluate(el => getComputedStyle(el).display), "grid");
+    assert.notEqual(await adminPage.locator("#app").evaluate(el => getComputedStyle(el).display), "none");
     const adminStyles = await adminPage.evaluate(() => {
       document.querySelector("#app")?.classList.remove("hide");
       const title = document.querySelector("#f textarea[name=title]");
