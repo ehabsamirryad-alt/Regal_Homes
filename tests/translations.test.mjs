@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {detectTextLanguage,splitTranslationText,translateText} from "../translations.mjs";
+
+test("detects Arabic and English listing fields",()=>{
+  assert.equal(detectTextLanguage("شقة للبيع في مدينتي"),"ar");
+  assert.equal(detectTextLanguage("Apartment for sale in Madinaty"),"en");
+  assert.equal(detectTextLanguage("125 m²"),null);
+});
+
+test("splits translation requests below the provider UTF-8 byte limit",()=>{
+  const chunks=splitTranslationText("شقة فاخرة في مدينتي ".repeat(100),450);
+  assert.ok(chunks.length>1);
+  for(const chunk of chunks) assert.ok(new TextEncoder().encode(chunk).length<=450);
+  assert.equal(chunks.join(""),"شقة فاخرة في مدينتي ".repeat(100));
+});
+
+test("translates Arabic text into English and sends a bounded request",async()=>{
+  const calls=[];
+  const fakeFetch=async(url)=>{
+    const parsed=new URL(url);calls.push(parsed);
+    return {ok:true,json:async()=>({responseStatus:200,responseData:{translatedText:"Luxury apartment in Madinaty"}})};
+  };
+  const result=await translateText("شقة فاخرة في مدينتي","en",fakeFetch);
+  assert.equal(result,"Luxury apartment in Madinaty");
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].searchParams.get("langpair"),"ar|en");
+  assert.ok(new TextEncoder().encode(calls[0].searchParams.get("q")).length<=450);
+});
+
+test("does not call a provider when a field is already in the requested language",async()=>{
+  let called=false;
+  const result=await translateText("Apartment for sale","en",async()=>{called=true;throw new Error("unexpected");});
+  assert.equal(result,"Apartment for sale");
+  assert.equal(called,false);
+});
+
+test("provider quota and service errors fail safely instead of caching source text as a translation",async()=>{
+  await assert.rejects(
+    translateText("شقة للبيع","en",async()=>({ok:true,json:async()=>({responseStatus:429,responseDetails:"quota exceeded"})})),
+    /translation_provider_rejected_request/
+  );
+});
