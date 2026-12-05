@@ -12,7 +12,7 @@ on:
       - scripts/verify-d1-restore.mjs
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: regal-homes-d1-restore-drill
@@ -27,11 +27,43 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: main
-          persist-credentials: false
+          persist-credentials: true
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "20"
+
+      - name: Export current production D1, encrypt, and store immutable backup
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          D1_BACKUP_ENCRYPTION_KEY: ${{ secrets.D1_BACKUP_ENCRYPTION_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$D1_BACKUP_ENCRYPTION_KEY"
+          npx --yes wrangler@4 d1 export regal-homes-listings --remote --skip-confirmation --output=/dev/shm/regal-homes-current.sql --config=wrangler.toml
+          test -s /dev/shm/regal-homes-current.sql
+          grep -Eiq 'CREATE TABLE' /dev/shm/regal-homes-current.sql
+          chmod 600 /dev/shm/regal-homes-current.sql
+          node scripts/d1-backup-crypto.mjs encrypt /dev/shm/regal-homes-current.sql /dev/shm/regal-homes-current.sql.enc
+          node scripts/d1-backup-crypto.mjs decrypt /dev/shm/regal-homes-current.sql.enc /dev/shm/regal-homes-roundtrip.sql
+          cmp --silent /dev/shm/regal-homes-current.sql /dev/shm/regal-homes-roundtrip.sql
+          chmod 600 /dev/shm/regal-homes-current.sql.enc
+          backup_file="regal-homes-d1-$(date -u +%Y%m%dT%H%M%SZ)-run-${GITHUB_RUN_ID}.sql.enc"
+          git fetch --no-tags origin refs/heads/d1-backups:refs/remotes/origin/d1-backups
+          git worktree add --detach /tmp/regal-homes-d1-backups origin/d1-backups
+          mkdir -p /tmp/regal-homes-d1-backups/backups/d1
+          cp /dev/shm/regal-homes-current.sql.enc "/tmp/regal-homes-d1-backups/backups/d1/$backup_file"
+          git -C /tmp/regal-homes-d1-backups config user.name "github-actions[bot]"
+          git -C /tmp/regal-homes-d1-backups config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C /tmp/regal-homes-d1-backups add "backups/d1/$backup_file"
+          git -C /tmp/regal-homes-d1-backups commit -m "backup(d1): encrypted production snapshot $backup_file"
+          git -C /tmp/regal-homes-d1-backups push origin HEAD:refs/heads/d1-backups
+          git worktree remove --force /tmp/regal-homes-d1-backups
+          rm -f /dev/shm/regal-homes-current.sql /dev/shm/regal-homes-roundtrip.sql
+          echo "Fresh production snapshot encrypted, round-trip authenticated, and committed to the private d1-backups branch."
 
       - name: Fetch latest encrypted backup from private backup branch
         env:
@@ -105,7 +137,8 @@ jobs:
                 fi
               fi
             fi
-            rm -f /dev/shm/regal-homes-restore.sql /dev/shm/regal-homes-d1.sql.enc /tmp/wrangler.restore.toml
+            rm -f /dev/shm/regal-homes-restore.sql /dev/shm/regal-homes-d1.sql.enc /dev/shm/regal-homes-current.sql /dev/shm/regal-homes-current.sql.enc /dev/shm/regal-homes-roundtrip.sql /tmp/wrangler.restore.toml
+          git worktree remove --force /tmp/regal-homes-d1-backups 2>/dev/null || true
             exit "$status"
           }
 
