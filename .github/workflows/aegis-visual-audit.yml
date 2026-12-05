@@ -48,6 +48,7 @@ jobs:
       - name: Install current Playwright and browser engines
         run: |
           npm install --ignore-scripts --no-audit --no-fund
+          test -s package-lock.json
           npx playwright install --with-deps chromium firefox webkit
       - name: Run responsive UI, navigation and browser checks
         env:
@@ -91,6 +92,7 @@ jobs:
             /tmp/aegis-visual/*.png
             /tmp/aegis-visual/*.json
             /tmp/aegis-visual-report.md
+            package-lock.json
           if-no-files-found: warn
           retention-days: 14
       - name: Visual audit summary
