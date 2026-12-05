@@ -1,6 +1,8 @@
 name: REGAL HOMES security pull-request checks
 
 on:
+  push:
+    branches: ["security/l10-owner-immutability"]
   pull_request:
     paths:
       - "worker.js"
