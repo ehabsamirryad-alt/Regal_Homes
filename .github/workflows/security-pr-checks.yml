@@ -42,6 +42,9 @@ jobs:
           node --check tests/security-lab-l8.mjs
           node --check tests/seed-security-lab-admin.mjs
           node --check tests/security-workflow-guard.mjs
+          node --check tests/rbac-static.test.mjs
+          node --check tests/rbac-session-lifecycle.mjs
+          node --test tests/rbac-static.test.mjs
           node tests/security-workflow-guard.mjs
           node --test tests/mfa.test.mjs
           python3 tests/security-lab-sanitizer.test.py
