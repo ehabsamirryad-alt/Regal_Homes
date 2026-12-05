@@ -149,7 +149,10 @@ export async function handleL10Auth(request, env, route) {
           // Keep the owner's legacy rollback MFA counter in lockstep to prevent TOTP replay after an emergency Worker rollback.
           if (row.user_id === "owner") counterStatements.push(env.DB.prepare("UPDATE admin_mfa_config SET last_totp_counter=?,updated_at=? WHERE id=1 AND enabled=1 AND secret_ciphertext=? AND last_totp_counter<?").bind(result.counter, now, mfa.secret_ciphertext, result.counter));
           const changed = await env.DB.batch(counterStatements);
-          verified = Number(changed[0]?.meta?.changes || 0) === 1 && (row.user_id !== "owner" || Number(changed[1]?.meta?.changes || 0) === 1);
+          const identityCounterChanges = Number(changed[0]?.meta?.changes || 0);
+          const legacyCounterChanges = row.user_id === "owner" ? Number(changed[1]?.meta?.changes || 0) : 1;
+          verified = identityCounterChanges === 1 && legacyCounterChanges === 1;
+          if (!verified) console.warn("l10_mfa_counter_update_denied", JSON.stringify({ identityCounterChanges, legacyCounterChanges }));
         }
       } else {
         try {
@@ -165,6 +168,7 @@ export async function handleL10Auth(request, env, route) {
         } catch { verified = false; }
       }
       if (!verified) {
+        console.warn("l10_mfa_code_denied", "totp_or_recovery_not_accepted");
         await env.DB.prepare("UPDATE admin_user_mfa_challenges SET attempts=MIN(attempts+1,5) WHERE token_hash=? AND consumed_at IS NULL").bind(challengeHash).run();
         await audit(env.DB, row.user_id, "mfa_verify", "denied", "invalid_or_replayed_code", now);
         return json({ error: "الرمز غير صحيح أو سبق استخدامه." }, 401);
