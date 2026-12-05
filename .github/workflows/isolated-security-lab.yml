@@ -76,6 +76,12 @@ jobs:
           node tests/seed-security-lab-admin.mjs
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=/dev/shm/regal-l8-seed.sql --config=wrangler.security-lab.toml
           rm -f /dev/shm/regal-l8-seed.sql
+      - name: Seed synthetic least-privilege RBAC identity
+        run: |
+          set -euo pipefail
+          node tests/seed-security-lab-rbac.mjs
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=/dev/shm/regal-rbac-seed.sql --config=wrangler.security-lab.toml
+          rm -f /dev/shm/regal-rbac-seed.sql
       - name: Start isolated local Worker
         shell: bash
         run: |
@@ -106,6 +112,7 @@ jobs:
         run: node tests/security-lab-fuzz.mjs
       - name: L8/L9 synthetic admin, MFA lifecycle, recovery, device revocation and attack-chain suite
         run: node tests/security-lab-l8.mjs
+          node --check tests/seed-security-lab-rbac.mjs
       - name: Stop isolated Worker
         if: always()
         shell: bash
@@ -113,7 +120,7 @@ jobs:
           if [ -f /tmp/regal-homes-security-lab-worker.pid ]; then
             kill "$(cat /tmp/regal-homes-security-lab-worker.pid)" 2>/dev/null || true
           fi
-          rm -f /dev/shm/regal-l8-credentials.json /dev/shm/regal-l8-seed.sql /dev/shm/regal-homes-source.sql /dev/shm/regal-homes-lab.sql.enc /dev/shm/regal-homes-security-lab.sql
+          rm -f /dev/shm/regal-l8-credentials.json /dev/shm/regal-rbac-seed.sql /dev/shm/regal-l8-seed.sql /dev/shm/regal-homes-source.sql /dev/shm/regal-homes-lab.sql.enc /dev/shm/regal-homes-security-lab.sql
       - name: Publish sanitized diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
