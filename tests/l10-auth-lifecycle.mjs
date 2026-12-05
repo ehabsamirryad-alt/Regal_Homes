@@ -41,9 +41,9 @@ async function login(username, password, cookies = jar(), secondFactor = true) {
   if (first.status !== 200 || !first.data.mfaRequired || !secondFactor) return first;
   const challenge = cookies.get("rh_user_mfa_challenge");
   assert.ok(challenge, "per-user MFA challenge cookie missing");
-  const code = totp(username === "owner" ? seed.totpSecret : userSecret);
+  const counter = Math.floor(Date.now() / 30000);\n  const code = totp(username === "owner" ? seed.totpSecret : userSecret, counter);
   const verify = await call("/api/admin/mfa/verify", { method: "POST", data: { code }, cookies, expected: 200 });
-  return { ...verify, challenge, code, login: first };
+  return { ...verify, challenge, code, counter, login: first };
 }
 
 const owner = jar();
@@ -88,7 +88,7 @@ pass("viewer can only resolve own identity/sessions and cannot access owner user
 
 await call("/api/admin/users/" + userId, { method: "PATCH", cookies: owner, data: { roleId: "editor" }, expected: 200 });
 assert.equal((await call("/api/admin/rbac/me", { cookies: user })).status, 401, "role change must revoke all old sessions");
-const editorLogin = await login("lab.viewer", "Strong-Viewer-456!", user);
+while (Math.floor(Date.now() / 30000) <= userLogin.counter) await new Promise(resolve => setTimeout(resolve, 250));\nconst editorLogin = await login("lab.viewer", "Strong-Viewer-456!", user);
 const editorIdentity = await call("/api/admin/rbac/me", { cookies: user, expected: 200 });
 assert.equal(editorIdentity.data.user.roleId, "editor");
 assert.ok(editorIdentity.data.permissions.includes("listings.update"));
