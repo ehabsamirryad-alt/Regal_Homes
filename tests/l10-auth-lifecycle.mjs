@@ -229,6 +229,8 @@ pass("TOTP counter replay is rejected even when the attacker obtains a new MFA c
 
 const currentMfaState = localD1Query("SELECT last_totp_counter FROM admin_user_mfa WHERE user_id='" + userId.replace(/[^a-zA-Z0-9_-]/g, "") + "'")[0];
 while (Math.floor(Date.now() / 30000) <= Number(currentMfaState?.last_totp_counter ?? -1)) await new Promise(resolve => setTimeout(resolve, 250));
+// Earlier replay/recovery checks intentionally consume the per-user verification budget; reset only the disposable lab's MFA rate buckets for the isolated concurrency assertion.
+localD1Execute("DELETE FROM api_rate_limits WHERE bucket_key LIKE 'l10-mfa%'");
 const concurrentJar = jar();
 const concurrentLogin = await call("/api/admin/login", { method: "POST", cookies: concurrentJar, data: { username: "lab.viewer", password: "Strong-Viewer-456!" }, expected: 200 });
 assert.equal(concurrentLogin.data.mfaRequired, true);
