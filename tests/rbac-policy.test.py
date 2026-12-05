@@ -137,6 +137,9 @@ try:
 except sqlite3.IntegrityError as error:
     assert "owner permissions are immutable" in str(error)
 assert l10_db.execute("SELECT role_id,enabled,username FROM admin_users WHERE user_id='owner'").fetchone() == ("owner",1,"owner")
+l10_db.execute(
+    "INSERT INTO admin_users(user_id,username,display_name,role_id,enabled,created_at,updated_at) VALUES('viewer-2','owner2','Viewer fixture','viewer',1,350,350)"
+)
 try:
     l10_db.execute("INSERT INTO admin_users(user_id,username,display_name,role_id,enabled,created_at,updated_at) VALUES('dupe','OWNER2','Duplicate','viewer',1,400,400)")
     raise AssertionError("case-insensitive duplicate username was accepted")
