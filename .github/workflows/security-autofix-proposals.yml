@@ -1,0 +1,132 @@
+name: REGAL HOMES safe security autofix proposals
+
+on:
+  schedule:
+    - cron: "7 7 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "worker.js"
+      - "translations.mjs"
+      - "passwords.js"
+      - "mfa.js"
+      - "styles.js"
+      - "scripts/**"
+      - "tests/**"
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regal-homes-safe-autofix
+  cancel-in-progress: true
+
+jobs:
+  draft-autofix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22.12.0"
+      - name: Check for an existing open autofix proposal
+        id: existing
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
+        with:
+          script: |
+            const { data } = await github.rest.pulls.list({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: "open",
+              per_page: 100
+            });
+            const found = data.find(p => p.title === "[Draft] REGAL HOMES deterministic security autofixes");
+            core.setOutput("exists", found ? "true" : "false");
+            if (found) core.notice("An open autofix proposal already exists; avoiding duplicate PRs.");
+      - name: Install current Semgrep engine and community rules
+        if: steps.existing.outputs.exists != 'true'
+        run: python -m pip install --disable-pip-version-check semgrep
+      - name: Apply only rule-provided ERROR-level autofixes
+        id: patch
+        if: steps.existing.outputs.exists != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          semgrep scan --config auto --severity ERROR --autofix --json --output /tmp/regal-autofix.json .
+          git diff --check
+          if git diff --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No deterministic ERROR-level autofix is currently available."
+            exit 0
+          fi
+          echo "A deterministic Semgrep patch was produced; running regression checks."
+          node --check worker.js
+          node --check translations.mjs
+          node --check passwords.js
+          node --check mfa.js
+          node --check styles.js
+          node --check tests/security-lab-l8.mjs
+          node --check tests/seed-security-lab-admin.mjs
+          node tests/security-static.mjs
+          node --test tests/mfa.test.mjs
+          python3 tests/security-lab-sanitizer.test.py
+          git diff --check
+          branch="security-bot/semgrep-autofix-${GITHUB_RUN_ID}"
+          git checkout -b "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "security: apply deterministic Semgrep autofixes"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          git diff HEAD^ HEAD --stat > /tmp/regal-autofix-stat.txt
+      - name: Push proposal branch with one-command token scope
+        if: steps.patch.outputs.changed == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.patch.outputs.branch }}
+        run: |
+          set -euo pipefail
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" push origin "HEAD:$BRANCH"
+      - name: Open a draft pull request for human review
+        if: steps.patch.outputs.changed == 'true'
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
+        env:
+          BRANCH: ${{ steps.patch.outputs.branch }}
+        with:
+          script: |
+            const fs = require("fs");
+            const stat = fs.existsSync("/tmp/regal-autofix-stat.txt")
+              ? fs.readFileSync("/tmp/regal-autofix-stat.txt", "utf8") : "See branch diff.";
+            const body = [
+              "This draft PR contains only deterministic Semgrep ERROR-level autofixes.",
+              "",
+              "The isolated syntax, static security, MFA unit, and database-sanitizer checks passed before this branch was pushed.",
+              "",
+              "## Patch summary",
+              stat,
+              "",
+              "This PR is intentionally draft-only. It has not been merged or deployed. A human must review the patch and the scanner rule that generated it."
+            ].join("\n");
+            await github.rest.pulls.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: "[Draft] REGAL HOMES deterministic security autofixes",
+              head: process.env.BRANCH,
+              base: "main",
+              body,
+              draft: true
+            });
+      - name: Report no-op safely
+        if: steps.existing.outputs.exists == 'true' || steps.patch.outputs.changed != 'true'
+        run: echo "No new draft PR was required; no source changes were made by this run."
