@@ -46,6 +46,7 @@ jobs:
           node --check tests/l10-auth-static.test.mjs
           node --check tests/l10-auth-lifecycle.mjs
           node --check tests/d1-backup-restore-local.mjs
+          node --check tests/l10-legacy-migration-compat.mjs
           node --check tests/admin-ui-script.test.mjs
           node --test tests/admin-ui-script.test.mjs
           node --test tests/l10-auth-static.test.mjs
@@ -100,6 +101,8 @@ jobs:
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/l10-user-identities.sql --config=wrangler.security-lab.toml
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=tests/rbac-session-fixture.sql --config=wrangler.security-lab.toml
           rm -f /dev/shm/regal-l8-seed.sql
+      - name: Simulate production-era D1 schema upgrade to L10
+        run: node tests/l10-legacy-migration-compat.mjs
       - name: Start loopback-only Worker with ephemeral MFA key
         shell: bash
         run: |
