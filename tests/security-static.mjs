@@ -75,3 +75,5 @@ test("Signed CI identity suppresses only event and visit telemetry, not authenti
 test("Homepage visits are deduplicated within a 15-minute window and never scored as attacks",s.includes("now-900000")&&!/event_type='public_page_visit'/.test(s));
 test("Repeated security events are presented as grouped incidents",s.includes("occurrence_count")&&s.includes("CAST(created_at/900000 AS INTEGER)"));
 test("Unauthorized admin writes are classified as high severity",s.includes('write?"high":"info"')&&s.includes("unauthorized_admin_mutation"));
+
+test("Successful login from a new browser is informational, not an attack signal",s.includes('known?"info":"info"')===false&&s.includes('login_success_new_device","info"')&&s.includes("المتصفح الجديد وحده ليس مؤشراً على هجوم"));
