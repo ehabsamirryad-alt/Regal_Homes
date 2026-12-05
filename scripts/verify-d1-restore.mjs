@@ -12,7 +12,7 @@ async function query(db, sql) {
     body: JSON.stringify({ sql })
   });
   const body = await response.json();
-  if (!response.ok || !body.success) throw new Error(`D1 verification query failed (HTTP ${response.status}).`);
+  if (!response.ok || !body.success) throw new Error(`D1 verification query failed (HTTP ${response.status}): ${JSON.stringify(body.errors ?? body.messages ?? "unknown D1 API error")}`);
   return body.result?.[0]?.results ?? [];
 }
 
@@ -37,13 +37,16 @@ async function snapshot(db) {
   for (const name of required) if (!names.includes(name)) throw new Error(`Required table missing: ${name}`);
 
   // Count every application table, not just a small sample.
-  const countSql = names.map(name => {
+  const normalizedCounts = [];
+  for (const name of names) {
     const identifier = name.replaceAll('"', '""');
-    const literal = name.replaceAll("'", "''");
-    return `SELECT '${literal}' AS name, COUNT(*) AS n FROM "${identifier}"`;
-  }).join(" UNION ALL ");
-  const counts = countSql ? await query(db, countSql) : [];
-  const normalizedCounts = counts.map(x => [x.name, Number(x.n)]).sort((a, b) => a[0].localeCompare(b[0]));
+    const rows = await query(db, `SELECT COUNT(*) AS n FROM "${identifier}"`);
+    if (rows.length !== 1 || !Number.isFinite(Number(rows[0].n))) {
+      throw new Error(`Could not verify row count for application table: ${name}`);
+    }
+    normalizedCounts.push([name, Number(rows[0].n)]);
+  }
+  normalizedCounts.sort((a, b) => a[0].localeCompare(b[0]));
 
   return { objects, counts: normalizedCounts };
 }
