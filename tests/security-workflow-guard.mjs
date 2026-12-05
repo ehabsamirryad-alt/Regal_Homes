@@ -53,19 +53,17 @@ for (const [condition, message] of [
 const restore = await readFile(".github/workflows/d1-restore-drill.yml", "utf8");
 const autofix = await readFile(".github/workflows/security-autofix-proposals.yml", "utf8");
 for (const [name, workflow] of [["encrypted backup", backup], ["restore drill", restore], ["safe autofix", autofix]]) {
-  if (!/if: github\\.ref == 'refs\\/heads\\/main'/.test(workflow)) {
+  if (!workflow.includes("if: github.ref == 'refs/heads/main'")) {
     failures.push(`${name}: privileged workflow must be gated to refs/heads/main`);
   }
-  if (!/ref: main/.test(workflow)) {
+  if (!workflow.includes("ref: main")) {
     failures.push(`${name}: privileged workflow must check out the protected main branch explicitly`);
   }
 }
-for (const [condition, message] of [
-  [/\/dev\/shm\/regal-homes-d1\\.sql\\.enc/, "restore drill must read the encrypted snapshot from RAM-backed temporary storage"],
-  [/decrypt \/dev\/shm\/regal-homes-d1\\.sql\\.enc \/dev\/shm\/regal-homes-restore\\.sql/, "restore plaintext must be created in RAM-backed temporary storage"],
-  [/rm -f \/dev\/shm\/regal-homes-restore\\.sql/, "restore plaintext cleanup must be present"]
-]) {
-  if (!condition.test(restore)) failures.push(`restore drill: ${message}`);
+if (!restore.includes("/dev/shm/regal-homes-d1.sql.enc") ||
+    !restore.includes("decrypt /dev/shm/regal-homes-d1.sql.enc /dev/shm/regal-homes-restore.sql") ||
+    !restore.includes("rm -f /dev/shm/regal-homes-restore.sql")) {
+  failures.push("restore drill must use and clean up RAM-backed plaintext temporary storage");
 }
 if (/actions\/upload-artifact@/.test(backup)) {
   failures.push("encrypted backup workflow must never upload artifacts");
