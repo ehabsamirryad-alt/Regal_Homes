@@ -78,7 +78,7 @@ export async function handleL10Auth(request, env, route) {
   if (path === "/api/admin/login" && method === "POST") {
     const ip = request.headers.get("CF-Connecting-IP") || "unknown", now = Date.now();
     try {
-      if (!await rate(env.DB, "l10-login:" + ip, 5, 900000)) return json({ error: "محاولات كثيرة. حاول بعد 15 دقيقة." }, 429, { "retry-after": "900" });
+      if (!await rate(env.DB, "l10-login:" + ip, 10, 900000)) return json({ error: "محاولات كثيرة. حاول بعد 15 دقيقة." }, 429, { "retry-after": "900" });
       const b = await body(request), username = typeof b.username === "string" ? b.username.trim().toLowerCase() : "";
       if (!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(username) || typeof b.password !== "string" || b.password.length > 256) {
         await audit(env.DB, null, "login", "denied", "invalid_input", now);
@@ -98,8 +98,10 @@ export async function handleL10Auth(request, env, route) {
       }
       if (verified.upgradedHash) await env.DB.prepare("UPDATE admin_user_credentials SET password_hash=?,password_changed_at=? WHERE user_id=? AND password_hash=?").bind(verified.upgradedHash, now, user.user_id, user.password_hash).run();
       await env.DB.prepare("DELETE FROM admin_user_mfa_challenges WHERE expires_at<=? OR consumed_at IS NOT NULL").bind(now).run();
-      const previousSession = cookie(request, "rh_session");
+      const previousSession = cookie(request, "rh_session"), previousDevice = cookie(request, "rh_device");
       if (previousSession) await env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now, await hash(previousSession)).run();
+      if (previousDevice) await env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE device_token_hash=? AND revoked_at IS NULL").bind(now, await hash(previousDevice)).run();
+      await env.DB.prepare("DELETE FROM admin_user_mfa_challenges WHERE user_id=? AND consumed_at IS NULL").bind(user.user_id).run();
       if (Number(user.mfa_enabled) === 1) {
         const challenge = token(), challengeHash = await hash(challenge);
         await env.DB.prepare("INSERT INTO admin_user_mfa_challenges(token_hash,user_id,created_at,expires_at,attempts,ip,consumed_at) VALUES(?,?,?,?,0,?,NULL)").bind(challengeHash, user.user_id, now, now + 300000, ip).run();
@@ -159,8 +161,9 @@ export async function handleL10Auth(request, env, route) {
     }
   }
   if (path === "/api/admin/logout" && method === "POST") {
-    const raw = cookie(request, "rh_session"), device = cookie(request, "rh_device"), now = Date.now();
+    const raw = cookie(request, "rh_session"), device = cookie(request, "rh_device"), challenge = cookie(request, "rh_user_mfa_challenge"), now = Date.now();
     if (raw) await env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now, await hash(raw)).run().catch(() => {});
+    if (challenge) await env.DB.prepare("DELETE FROM admin_user_mfa_challenges WHERE token_hash=? AND consumed_at IS NULL").bind(await hash(challenge)).run().catch(() => {});
     if (device) { const deviceHash = await hash(device); await env.DB.prepare("UPDATE trusted_devices SET revoked=1 WHERE token_hash=? AND revoked=0").bind(deviceHash).run().catch(() => {}); await env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE device_token_hash=? AND revoked_at IS NULL").bind(now, deviceHash).run().catch(() => {}); }
     return json({ ok: true }, 200, { "set-cookie": [clearCookie("rh_session"), clearCookie("rh_device"), clearCookie("rh_mfa_challenge"), clearCookie("rh_user_mfa_challenge")] });
   }
@@ -265,6 +268,7 @@ export async function handleL10Auth(request, env, route) {
     if (!current) return json({ error: "يجب تسجيل الدخول" }, 401);
     if (!env.MFA_ENCRYPTION_KEY) return json({ error: "MFA encryption key unavailable." }, 503);
     try {
+      if (!await rate(env.DB, "l10-enroll-start:" + current.user_id, 3, 3600000)) return json({ error: "طلبات إعداد MFA كثيرة. حاول لاحقاً." }, 429);
       const b = await body(request), credential = await env.DB.prepare("SELECT password_hash FROM admin_user_credentials WHERE user_id=?").bind(current.user_id).first();
       if (!credential || !(await verifyPasswordHash(credential.password_hash, String(b.password || ""))).valid) return json({ error: "أعد إدخال كلمة المرور الحالية." }, 401);
       const secret = createTotpSecret(), cipher = await encryptTotpSecret(secret.base32, env.MFA_ENCRYPTION_KEY), now = Date.now();
@@ -277,6 +281,7 @@ export async function handleL10Auth(request, env, route) {
     if (!current) return json({ error: "يجب تسجيل الدخول" }, 401);
     if (!env.MFA_ENCRYPTION_KEY) return json({ error: "MFA encryption key unavailable." }, 503);
     try {
+      if (!await rate(env.DB, "l10-enroll-confirm:" + current.user_id, 5, 300000)) return json({ error: "محاولات تفعيل MFA كثيرة." }, 429);
       const pending = await env.DB.prepare("SELECT secret_ciphertext,expires_at FROM admin_user_mfa_enrollments WHERE user_id=?").bind(current.user_id).first(), now = Date.now();
       if (!pending || Number(pending.expires_at) <= now) return json({ error: "انتهت صلاحية إعداد MFA. ابدأ من جديد." }, 410);
       const b = await body(request), secret = await decryptTotpSecret(pending.secret_ciphertext, env.MFA_ENCRYPTION_KEY), verified = await verifyTotp(secret, String(b.code || ""), now, -1);
