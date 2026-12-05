@@ -8,6 +8,7 @@
 - No production Worker/D1 mutation, login attempt, or security event is part of the lab.
 
 ## Coverage
+- Read-only pull-request gate: JavaScript syntax, encrypted-export policy, MFA unit tests, database-sanitizer tests, Semgrep ERROR rules, and zizmor run with contents-read-only permissions and no production secrets.
 - L0: backup authentication, sanitizer, SQLite integrity and foreign-key checks.
 - L1-L5: existing security regression and authorization checks.
 - L6: bounded input fuzzing for injection, reflection, traversal, encoding and malformed input.
