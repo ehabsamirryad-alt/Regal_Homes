@@ -203,6 +203,16 @@ BEGIN
 END;
 
 
+CREATE TRIGGER IF NOT EXISTS admin_config_create_owner_credential
+AFTER INSERT ON admin_config
+BEGIN
+  INSERT OR IGNORE INTO admin_users(user_id,username,display_name,role_id,enabled,created_at,updated_at)
+  VALUES('owner','owner','REGAL HOMES Owner','owner',1,unixepoch()*1000,unixepoch()*1000);
+  INSERT OR IGNORE INTO admin_user_credentials(user_id,password_hash,password_changed_at,force_password_change)
+  SELECT 'owner',NEW.password_hash,unixepoch()*1000,0
+  WHERE EXISTS(SELECT 1 FROM admin_users WHERE user_id='owner' AND enabled=1 AND role_id='owner');
+END;
+
 -- Keep the bootstrap Owner's legacy singleton state and L10 state synchronized in both directions.
 -- This makes a code-only emergency rollback safe and allows a later L10 re-deploy after Owner changes
 -- made while the legacy Worker is temporarily active.
