@@ -32,7 +32,7 @@ for (const char of credentials.totpSecret) { value = (value << 5) | alphabet.ind
 const counter = Math.floor(Date.now() / 30000) - 1;
 const code = await totpAt(new Uint8Array(bytes), counter);
 const verified = await call("/api/admin/mfa/verify", { method: "POST", body: { code } });
-assert.equal(verified.response.status, 200, "synthetic MFA completes owner login");
+assert.equal(verified.response.status, 200, "synthetic MFA completes owner login: " + JSON.stringify(verified.data));
 const me = await call("/api/admin/rbac/me");
 assert.equal(me.response.status, 200, "RBAC identity endpoint requires and accepts explicit rbac.read grant");
 assert.equal(me.data.user?.roleId, "owner", "legacy singleton administrator is mapped to owner role");
