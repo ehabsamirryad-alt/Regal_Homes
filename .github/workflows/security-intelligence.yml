@@ -1,0 +1,100 @@
+name: REGAL HOMES security intelligence and source audit
+
+on:
+  schedule:
+    - cron: "37 6 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "worker.js"
+      - "*.js"
+      - "*.mjs"
+      - "tests/**"
+      - ".github/workflows/**"
+      - ".github/dependabot.yml"
+  pull_request:
+    paths:
+      - "worker.js"
+      - "*.js"
+      - "*.mjs"
+      - "tests/**"
+      - ".github/workflows/**"
+      - ".github/dependabot.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regal-homes-security-intelligence-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  source-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install current Semgrep rules engine
+        run: python -m pip install --disable-pip-version-check semgrep
+      - name: Run Semgrep community security rules
+        shell: bash
+        run: |
+          set -uo pipefail
+          semgrep scan --config auto --json --output /tmp/regal-semgrep.json .
+          python - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("/tmp/regal-semgrep.json")
+          data = json.loads(p.read_text()) if p.exists() else {}
+          results = data.get("results", [])
+          errors = data.get("errors", [])
+          print(f"Semgrep findings: {len(results)}; scanner errors: {len(errors)}")
+          for item in results[:30]:
+              extra = item.get("extra", {})
+              print(f"- {extra.get('severity','UNKNOWN')} {item.get('check_id','')} {item.get('path','')}:{item.get('start',{}).get('line','?')}")
+          if errors:
+              raise SystemExit("Semgrep reported scanner errors; inspect the JSON artifact.")
+          PY
+      - name: Audit GitHub Actions workflows with zizmor
+        shell: bash
+        run: |
+          set -uo pipefail
+          python -m pip install --disable-pip-version-check zizmor
+          zizmor --format=json .github/workflows > /tmp/regal-zizmor.json
+          python - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("/tmp/regal-zizmor.json")
+          data = json.loads(p.read_text()) if p.exists() and p.stat().st_size else []
+          if isinstance(data, dict):
+              findings = data.get("findings", data.get("results", []))
+          else:
+              findings = data
+          print(f"zizmor findings: {len(findings) if isinstance(findings,list) else 'see report'}")
+          PY
+      - name: Publish audit artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regal-homes-source-audit-${{ github.run_id }}
+          path: |
+            /tmp/regal-semgrep.json
+            /tmp/regal-zizmor.json
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Audit summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## REGAL HOMES source and workflow audit"
+            echo "- Semgrep: current community rule registry (refreshed at run time)"
+            echo "- zizmor: GitHub Actions workflow security review"
+            echo "- Findings are evidence for review, not proof of exploitability"
+            echo "- This job is read-only; it cannot edit or deploy production"
+          } >> "$GITHUB_STEP_SUMMARY"
+
