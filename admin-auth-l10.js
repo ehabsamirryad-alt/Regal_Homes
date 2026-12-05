@@ -151,7 +151,7 @@ export async function handleL10Auth(request, env, route) {
           const changed = await env.DB.batch(counterStatements);
           const identityCounterChanges = Number(changed[0]?.meta?.changes || 0);
           const legacyCounterChanges = row.user_id === "owner" ? Number(changed[1]?.meta?.changes || 0) : 1;
-          verified = identityCounterChanges === 1 && legacyCounterChanges === 1;
+          verified = identityCounterChanges === 1 && legacyCounterChanges >= 1;
           if (!verified) console.warn("l10_mfa_counter_update_denied", JSON.stringify({ identityCounterChanges, legacyCounterChanges }));
         }
       } else {
@@ -163,7 +163,7 @@ export async function handleL10Auth(request, env, route) {
           // Mirror owner recovery-code consumption so rollback cannot resurrect a spent code.
           if (row.user_id === "owner") recoveryStatements.push(env.DB.prepare("UPDATE admin_mfa_recovery_codes SET used_at=? WHERE code_hash=? AND used_at IS NULL").bind(now, codeHash));
           const consumed = await env.DB.batch(recoveryStatements);
-          verified = Number(consumed[0]?.meta?.changes || 0) === 1 && (row.user_id !== "owner" || Number(consumed[1]?.meta?.changes || 0) === 1);
+          verified = Number(consumed[0]?.meta?.changes || 0) === 1 && (row.user_id !== "owner" || Number(consumed[1]?.meta?.changes || 0) >= 1);
           usedRecovery = verified;
         } catch { verified = false; }
       }
