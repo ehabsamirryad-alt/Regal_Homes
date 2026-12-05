@@ -1,13 +1,29 @@
 import sqlite3
 from pathlib import Path
 
+schema = Path("database/schema.sql").read_text(encoding="utf-8")
 migration = Path("database/mfa-migration.sql").read_text(encoding="utf-8")
+session_migration = Path("database/session-mfa-binding.sql").read_text(encoding="utf-8")
 db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys = ON")
+db.executescript(schema)
 
 # The migration must be safely repeatable on an existing application database.
 db.executescript(migration)
 db.executescript(migration)
+# Apply the one-time session binding migration after the base and MFA schemas.
+db.executescript(session_migration)
+session_columns = {row[1] for row in db.execute("PRAGMA table_info(admin_sessions)")}
+assert {"token_hash", "expires_at", "mfa_verified"} <= session_columns
+assert db.execute("SELECT dflt_value FROM pragma_table_info('admin_sessions') WHERE name='mfa_verified'").fetchone()[0] == "0"
+# Legacy sessions default to non-MFA and are rejected whenever MFA is enabled.
+db.execute("INSERT INTO admin_sessions(token_hash,expires_at) VALUES('legacy',9999999999999)")
+assert db.execute("SELECT mfa_verified FROM admin_sessions WHERE token_hash='legacy'").fetchone()[0] == 0
+try:
+    db.execute("UPDATE admin_sessions SET mfa_verified=2 WHERE token_hash='legacy'")
+    raise AssertionError("admin_sessions accepted invalid mfa_verified value")
+except sqlite3.IntegrityError:
+    pass
 
 expected = {
     "admin_mfa_config",
