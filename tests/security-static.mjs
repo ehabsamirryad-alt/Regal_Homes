@@ -27,6 +27,7 @@ test("Both HTML pages nonce their scripts",s.includes("ADMIN.replace(/<script")&
 test("Static HTML uses no inline event attributes",!/onclick=\\?"/i.test(s)&&!/oninput=\\?"/i.test(s));
 test("Long public searches are rejected before D1",/rawQ\.length>100/.test(s));
 test("Public search uses literal substring matching",/instr\(lower\(COALESCE\(title/.test(s)&&/instr\(lower\(COALESCE\(description/.test(s)&&!/title LIKE \?/.test(s));
+test("Deleting a listing removes its translation cache in the same D1 batch",/if\(m==="DELETE"\)\{await env\.DB\.batch\(\[env\.DB\.prepare\("DELETE FROM listing_translations WHERE listing_id=\?"\)\.bind\(id\),env\.DB\.prepare\("DELETE FROM listings WHERE id=\?"\)\.bind\(id\)\]\);return j\(\{ok:true\}\)\}/.test(s));
 test("Public listings API is rate-limited per hashed client IP",/rateLimit\("public-listings:"\+await hash\(clientIP\),120,60000\)/.test(s)&&/retry-after":"60"/.test(s));
 test("Public listings route catches runtime failures",/public_listings_error/.test(s)&&/تعذر تحميل الإعلانات حالياً/.test(s));
 test("Styles are served from the same-origin CSS endpoint",/p==="\/assets\/regal\.css"/.test(s)&&/import siteStyles from "\.\/styles\.js"/.test(s));
