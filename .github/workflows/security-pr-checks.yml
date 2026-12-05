@@ -41,6 +41,8 @@ jobs:
           node --check worker.js
           node --check tests/security-lab-l8.mjs
           node --check tests/seed-security-lab-admin.mjs
+          node --check tests/seed-security-lab-rbac.mjs
+          node --check tests/css-browser-simulation.mjs
           node --check tests/security-workflow-guard.mjs
           node tests/security-workflow-guard.mjs
           node --test tests/mfa.test.mjs
