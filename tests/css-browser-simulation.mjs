@@ -8,14 +8,13 @@ const worker = await readFile(new URL("../worker.js", import.meta.url), "utf8");
 const screenshotDir = process.env.AEGIS_SCREENSHOT_DIR || "/tmp/aegis-visual";
 await mkdir(screenshotDir, { recursive: true });
 async function runAegisA11yAudit(page, name, viewportWidth) {
-  await page.evaluate(({ source, nonceValue }) => new Promise((resolve, reject) => {
+  await page.evaluate(({ source, nonceValue }) => {
     const script = document.createElement("script");
     script.nonce = nonceValue;
     script.textContent = source;
-    script.onload = resolve;
-    script.onerror = reject;
     document.head.append(script);
-  }), { source: axe.source, nonceValue: nonce });
+    if (!window.axe) throw new Error("axe-core could not load under the page CSP nonce");
+  }, { source: axe.source, nonceValue: nonce });
   const result = await page.evaluate(async () => window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } }));
   const report = {
     page: name,
