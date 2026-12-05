@@ -29,7 +29,7 @@ Automated changes to production code and deployment are disabled. The daily safe
 - The RBAC foundation maps the existing singleton administrator to an explicit `owner` principal and enforces permissions server-side, deny by default.
 - System roles: `owner`, `admin`, `editor`, and `viewer`. Listing read/create/update/delete, security read, trusted-device revocation, session read/revocation, RBAC read, and user-management permissions are distinct grants.
 - The current login flow still provisions only the legacy owner account. Delegated user invitation/provisioning and role assignment UI are not yet enabled; do not claim multi-user administration is complete until those flows and per-user MFA lifecycle are implemented and tested.
-- Session records now have independent opaque IDs, owner association, created/last-seen timestamps, and a revocation tombstone. Targeted revocation, revoke-other-sessions, inventory, and logout revocation are separately exposed and permission-gated.
+- Session records now have independent opaque IDs, owner association, created/last-seen timestamps, and a revocation tombstone. Each role can inspect and revoke its own other sessions; targeted revocation, revoke-other-sessions, inventory, and logout revocation are separately exposed and permission-gated.
 - The isolated lab applies the additive migration to its sanitized local D1 copy before running the synthetic RBAC/session lifecycle checks. Production migration and deployment are separate release steps and are not performed by the lab.
 
 ## Limitations
