@@ -114,11 +114,29 @@ try:
     raise AssertionError("last enabled owner could be demoted")
 except sqlite3.IntegrityError as error:
     assert "last enabled owner" in str(error)
-l10_db.execute(
-    "INSERT INTO admin_users(user_id,username,display_name,role_id,enabled,created_at,updated_at) VALUES('owner-2','owner2','Second owner','owner',1,300,300)"
-)
-l10_db.execute("UPDATE admin_users SET enabled=0 WHERE user_id='owner'")
-assert l10_db.execute("SELECT COUNT(*) FROM admin_users WHERE role_id='owner' AND enabled=1").fetchone()[0] == 1
+try:
+    l10_db.execute(
+        "INSERT INTO admin_users(user_id,username,display_name,role_id,enabled,created_at,updated_at) VALUES('owner-2','owner2','Second owner','owner',1,300,300)"
+    )
+    raise AssertionError("a second owner was created")
+except sqlite3.IntegrityError as error:
+    assert "only the bootstrap owner" in str(error)
+try:
+    l10_db.execute("UPDATE admin_users SET username='attacker',role_id='admin' WHERE user_id='owner'")
+    raise AssertionError("bootstrap owner identity was mutable")
+except sqlite3.IntegrityError as error:
+    assert "bootstrap owner identity" in str(error)
+try:
+    l10_db.execute("DELETE FROM admin_users WHERE user_id='owner'")
+    raise AssertionError("bootstrap owner was deleted")
+except sqlite3.IntegrityError as error:
+    assert "bootstrap owner cannot be deleted" in str(error)
+try:
+    l10_db.execute("UPDATE admin_role_permissions SET allowed=0 WHERE role_id='owner' AND permission_id='users.manage'")
+    raise AssertionError("owner permissions were mutable")
+except sqlite3.IntegrityError as error:
+    assert "owner permissions are immutable" in str(error)
+assert l10_db.execute("SELECT role_id,enabled,username FROM admin_users WHERE user_id='owner'").fetchone() == ("owner",1,"owner")
 try:
     l10_db.execute("INSERT INTO admin_users(user_id,username,display_name,role_id,enabled,created_at,updated_at) VALUES('dupe','OWNER2','Duplicate','viewer',1,400,400)")
     raise AssertionError("case-insensitive duplicate username was accepted")
