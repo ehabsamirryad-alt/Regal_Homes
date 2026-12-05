@@ -92,7 +92,7 @@ const adminAccess = await call("/api/admin/security");
 assert(adminAccess.response.status === 200, "authenticated MFA session reaches admin security endpoint");
 const status = await call("/api/admin/mfa/status");
 assert(status.response.status === 200 && status.data.enabled === true, "MFA status confirms enabled for synthetic admin");
-await call("/api/admin/logout", { method: "POST" });
+await call("/api/admin/logout", { method: "POST", body: {} });
 const afterLogout = await call("/api/admin/security");
 assert(afterLogout.response.status === 401, "logout revokes the synthetic admin session");
 
