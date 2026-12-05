@@ -9,7 +9,7 @@ function decodeBase32(input) {
 
 const base = process.env.BASE_URL || "http://127.0.0.1:8787";
 if (!/^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(base)) throw new Error("L8 is restricted to loopback only");
-const credentials = JSON.parse(await readFile("/tmp/regal-l8-credentials.json", "utf8"));
+const credentials = JSON.parse(await readFile("/dev/shm/regal-l8-credentials.json", "utf8"));
 const failures = [];
 let passed = 0;
 const assert = (condition, name, detail = "") => {
