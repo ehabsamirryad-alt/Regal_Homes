@@ -34,3 +34,13 @@ Automated changes to production code and deployment are disabled. The daily safe
 
 ## Limitations
 Passing a finite test suite does not prove that the site is secure or establish a percentage security score. The daily schedule is periodic testing, not 24/7 monitoring. Semgrep's community registry and zizmor are useful signals, not a complete threat-intelligence feed or penetration test. Add dedicated dependency and secret scanning as dependency manifests and deployment artifacts are inventoried.
+
+
+## REGAL SENTINEL operations
+- The Worker cron is configured for every minute. Its scheduled monitor performs bounded D1/runtime checks and evaluates recent security-event patterns.
+- Findings are deduplicated by a one-way fingerprint, retain first/last-seen timestamps and occurrence counts, and appear in the separate REGAL SENTINEL admin panel.
+- The panel can mark a finding resolved only after an owner confirmation. A later recurrence reopens the finding.
+- The minute monitor does not inspect Git repository files, browse the public internet, modify source code, assign roles, or deploy. Daily/weekly GitHub Actions perform source and browser regression checks; their artifacts require human review.
+- Runtime checks currently cover database connectivity, global MFA posture, expired sessions, login-failure bursts, and high/critical security-event presence. This is a bounded monitor, not a guarantee against all attacks.
+- Multi-user credential provisioning and independent per-user MFA are not enabled. The existing singleton login/MFA flow must be redesigned and tested before administrative invitations or role assignment are exposed.
+- A finding may be marked resolved only after remediation and a reproducing regression check; changing its status is not proof that a vulnerability was fixed.
