@@ -126,6 +126,16 @@ assert.ok(editorIdentity.data.permissions.includes("listings.update"));
 assert.ok(!editorIdentity.data.permissions.includes("users.manage"));
 pass("MFA-enabled account can be promoted to Editor; role changes revoke sessions and permissions are refreshed from D1");
 
+await call("/api/admin/users/" + userId, { method: "PATCH", cookies: owner, data: { roleId: "admin" }, expected: 200 });
+assert.equal((await call("/api/admin/rbac/me", { cookies: user })).status, 401, "promotion to Admin must revoke the Editor session");
+while (Math.floor(Date.now() / 30000) <= editorLogin.counter) await new Promise(resolve => setTimeout(resolve, 250));
+const adminLogin = await login("lab.viewer", "Strong-Viewer-456!", user);
+const adminIdentity = await call("/api/admin/rbac/me", { cookies: user, expected: 200 });
+assert.equal(adminIdentity.data.user.roleId, "admin");
+for (const permission of ["listings.delete", "security.read", "devices.revoke", "sentinel.read"]) assert.ok(adminIdentity.data.permissions.includes(permission), "Admin has " + permission);
+assert.ok(!adminIdentity.data.permissions.includes("users.manage"), "Admin cannot manage accounts");
+pass("MFA-enabled account can be promoted to Admin; destructive listing/security permissions are granted without Owner user-management rights");
+
 const crossAccountRevoke = await call("/api/admin/sessions/revoke", { method: "POST", cookies: user, data: { sessionId: "synthetic-revoke-target" } });
 assert.equal(crossAccountRevoke.status, 404, "user cannot revoke another account's session by guessing its ID");
 const selfRoleChange = await call("/api/admin/users/" + userId, { method: "PATCH", cookies: user, data: { roleId: "admin" } });
