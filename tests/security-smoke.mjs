@@ -40,3 +40,5 @@ await request("L5 anonymous trusted-device revoke denied","/api/admin/security/d
 const failed=results.filter(x=>!x.ok);console.log(JSON.stringify({target:base,level,checks:results.length,passed:results.length-failed.length,failed:failed.length,results},null,2));if(failed.length)process.exitCode=1;
 
 // Production smoke requests are authenticated as CI telemetry via the GitHub OIDC verifier in worker.js.
+
+// Re-run read-only OIDC-signed production smoke after the active Worker deployment.
