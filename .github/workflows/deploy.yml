@@ -7,6 +7,7 @@ on:
     paths:
       - "index.html"
       - "worker.js"
+      - "translations.mjs"
       - "passwords.js"
       - "styles.js"
       - "package.json"
