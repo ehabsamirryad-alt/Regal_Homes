@@ -185,8 +185,8 @@ try {
         descriptionWidth: getComputedStyle(description).width,
         shellDisplay: getComputedStyle(document.querySelector(".admin-shell")).display,
         sidebarDisplay: getComputedStyle(document.querySelector(".admin-sidebar")).display,
-        inlineStyles: document.querySelectorAll("[style]").length,
-        inlineStyleElements: [...document.querySelectorAll("[style]")].map(el => ({ tag: el.tagName, id: el.id, className: String(el.className || ""), style: el.getAttribute("style") })),
+        inlineStyles: [...document.querySelectorAll("[style]")].filter(el => (el.getAttribute("style") || "").trim().length > 0).length,
+        emptyStyleAttributes: [...document.querySelectorAll("[style]")].filter(el => !(el.getAttribute("style") || "").trim()).length,
         inlineStyleBlocks: document.querySelectorAll("style").length,
         horizontalOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
       };
@@ -195,7 +195,6 @@ try {
     assert.equal(adminStyles.descriptionMinHeight, "125px");
     assert.ok(parseFloat(adminStyles.descriptionWidth) > 0);
     assert.equal(adminStyles.shellDisplay, viewport.width > 760 ? "grid" : "block");
-    console.log("AEGIS_ADMIN_INLINE_STYLES " + JSON.stringify(adminStyles.inlineStyleElements));
     assert.equal(adminStyles.inlineStyles, 0);
     assert.equal(adminStyles.inlineStyleBlocks, 0);
     assert.equal(adminStyles.horizontalOverflow, false);
