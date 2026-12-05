@@ -64,22 +64,26 @@ export async function translateText(value, targetLang, fetchImpl = fetch, contac
     } catch (error) {
       primaryError = error;
     }
-    try {
-      const response = await fetchImpl("https://translate.argosopentech.com/translate", {
-        method: "POST",
-        headers: { "content-type": "application/json", "accept": "application/json" },
-        body: JSON.stringify({ q: chunk, source: sourceLang, target: targetLang, format: "text" }),
-        signal: AbortSignal.timeout(12000)
-      });
-      if (!response.ok) throw new Error("libretranslate_http_" + response.status);
-      const payload = await response.json();
-      if (typeof payload?.translatedText !== "string" || !payload.translatedText.trim()) {
-        throw new Error("libretranslate_empty_response");
+    const fallbackErrors = [];
+    for (const endpoint of ["https://libretranslate.de/translate","https://translate.terraprint.co/translate"]) {
+      try {
+        const response = await fetchImpl(endpoint, {
+          method: "POST",
+          headers: { "content-type": "application/json", "accept": "application/json" },
+          body: JSON.stringify({ q: chunk, source: sourceLang, target: targetLang, format: "text" }),
+          signal: AbortSignal.timeout(8000)
+        });
+        if (!response.ok) throw new Error("libretranslate_http_" + response.status);
+        const payload = await response.json();
+        if (typeof payload?.translatedText !== "string" || !payload.translatedText.trim()) {
+          throw new Error("libretranslate_empty_response");
+        }
+        return clean(payload.translatedText);
+      } catch (fallbackError) {
+        fallbackErrors.push(fallbackError?.message || "fallback_error");
       }
-      return clean(payload.translatedText);
-    } catch (fallbackError) {
-      throw new Error("translation_providers_failed:" + (primaryError?.message || "primary_error") + ":" + (fallbackError?.message || "fallback_error"));
     }
+    throw new Error("translation_providers_failed:" + (primaryError?.message || "primary_error") + ":" + fallbackErrors.join("|"));
   };
   for (let index = 0; index < chunks.length; index += 3) {
     const batch = await Promise.all(chunks.slice(index,index + 3).map(requestChunk));
