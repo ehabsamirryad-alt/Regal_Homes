@@ -56,6 +56,11 @@ dummy_hash = "pbkdf2-sha256$100000$" + salt + "$" + digest
 db.execute("UPDATE admin_config SET password_hash=? WHERE id=1", (dummy_hash,))
 
 # Exclude Cloudflare internal metadata; Wrangler creates its own local metadata.
+# Install the exact production RBAC/session migration only after all source credentials are scrubbed.
+migration_path = os.path.join(os.path.dirname(__file__), "..", "database", "migrations", "20261205_aegis_rbac_sessions.sql")
+with open(migration_path, "r", encoding="utf-8") as migration_file:
+    db.executescript(migration_file.read())
+
 db.execute('DROP TABLE IF EXISTS "_cf_KV"')
 
 listing_count = db.execute("SELECT COUNT(*) FROM listings").fetchone()[0]
