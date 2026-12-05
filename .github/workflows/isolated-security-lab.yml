@@ -104,7 +104,7 @@ jobs:
         run: SECURITY_LEVEL=5 node tests/security-smoke.mjs
       - name: L6-L7 bounded fuzz and resilience suite
         run: node tests/security-lab-fuzz.mjs
-      - name: L8 synthetic admin, MFA, recovery and trusted-session suite
+      - name: L8/L9 synthetic admin, MFA lifecycle, recovery, device revocation and attack-chain suite
         run: node tests/security-lab-l8.mjs
       - name: Stop isolated Worker
         if: always()
@@ -137,7 +137,7 @@ jobs:
             echo "- L1-L5: layered security regression checks"
             echo "- L6: deterministic input fuzz corpus (read-only)"
             echo "- L7: bounded resilience and authorization checks (4 concurrent read-only requests)"
-            echo "- L8: ephemeral synthetic admin, password+TOTP, recovery-code replay, trusted session, logout"
+            echo "- L8/L9: synthetic admin lifecycle, MFA enrollment/disable/re-enrollment, recovery replay, device revocation, session invalidation, cross-origin chains"
             echo "- Synthetic MFA key and credentials exist only in the isolated runner; production credentials are never read"
             echo "- Automatic production code changes/deployments: disabled; findings require review"
             if [ -f /tmp/regal-l8-report.json ]; then
@@ -165,7 +165,7 @@ jobs:
               "",
               `Run: ${runUrl}`,
               "",
-              "Review the failing L0-L8 step and sanitized Worker log artifact. The workflow did not target production.",
+              "Review the failing L0-L9 step and sanitized Worker log artifact. The workflow did not target production.",
               "Do not auto-merge or deploy a speculative fix. Reproduce in the isolated lab, patch on a branch, and rerun the suite."
             ].join("\n");
             const { data: issues } = await github.rest.issues.listForRepo({
