@@ -1,3 +1,4 @@
+# Runs only against a newly created disposable D1; production is queried read-only for comparison.
 name: D1 encrypted backup restore drill (isolated database)
 
 on:
