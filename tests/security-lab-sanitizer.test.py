@@ -61,7 +61,9 @@ with tempfile.TemporaryDirectory() as temp:
     assert report["result"] == "SANITIZED_LAB_COPY_READY"
     assert report["listings"] == 1 and report["listing_translations"] == 1
 
-    lab = sqlite3.connect(output_sql)
+    lab = sqlite3.connect(":memory:")
+    with open(output_sql, "r", encoding="utf-8") as handle:
+        lab.executescript(handle.read())
     assert lab.execute("SELECT title FROM listings").fetchone()[0] == "Sample property"
     assert lab.execute("SELECT title FROM listing_translations").fetchone()[0] == "عقار تجريبي"
     password_hash = lab.execute("SELECT password_hash FROM admin_config WHERE id=1").fetchone()[0]
