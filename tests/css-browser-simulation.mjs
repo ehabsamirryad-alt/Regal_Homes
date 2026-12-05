@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { chromium, firefox, webkit } from "playwright";
 import styles from "../styles.js";
 const worker = await readFile(new URL("../worker.js", import.meta.url), "utf8");
@@ -51,6 +51,7 @@ await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const address = server.address();
 const base = "http://127.0.0.1:" + address.port;
 const violations = [];
+await mkdir("artifacts/ui-audit", { recursive: true });
 for (const [engineName, engine] of Object.entries({ chromium, firefox, webkit })) {
 const browser = await engine.launch({ headless: true });
 try {
@@ -119,6 +120,7 @@ try {
     assert.equal(await page.locator("#contactName").evaluate(el => el.validity.valueMissing), true);
     await page.locator('[data-rh-action="search-properties"]').click();
     assert.equal(await page.locator(".empty-state").evaluate(el => getComputedStyle(el).display), "block");
+    if (engineName === "chromium") await page.screenshot({ path: "artifacts/ui-audit/homepage-" + viewport.width + ".png", fullPage: true });
     await page.close();
   }
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
@@ -159,6 +161,9 @@ try {
     await adminPage.locator('[data-listing-view="list"]').first().click();
     assert.equal(await adminPage.locator("#listingItemsSection").evaluate(el => el.hidden), false);
     assert.equal(await adminPage.locator("#listingFormSection").evaluate(el => el.hidden), true);
+    assert.equal(await adminPage.locator("#rbacIdentity").count(), 1);
+    assert.equal(await adminPage.locator("#adminSessions").count(), 1);
+    if (engineName === "chromium") await adminPage.screenshot({ path: "artifacts/ui-audit/admin-" + viewport.width + ".png", fullPage: true });
     console.log(JSON.stringify({ status: "passed", engine: engineName, viewport: viewport.width + "x" + viewport.height, admin: adminStyles, navigation: "passed" }));
     await adminPage.close();
   }
