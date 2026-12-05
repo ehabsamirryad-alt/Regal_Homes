@@ -90,7 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/aegis-bin
-          GOBIN=/tmp/aegis-bin go install github.com/gitleaks/gitleaks/v8@v8.30.1
+          GOBIN=/tmp/aegis-bin go install github.com/zricethezav/gitleaks/v8@v8.30.1
           set +e
           /tmp/aegis-bin/gitleaks git . --redact --report-format json --report-path /tmp/aegis-gitleaks.json --exit-code 1
           scan_status=$?
