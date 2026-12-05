@@ -67,6 +67,7 @@ try {
   run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_users SET role_id='viewer' WHERE user_id='viewer-fixture'", "--config=" + config]);
   run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_user_mfa SET enabled=0,secret_ciphertext=NULL WHERE user_id='viewer-fixture'", "--config=" + config]);
   run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_users SET role_id='owner' WHERE user_id='viewer-fixture'", "--config=" + config], false);
+  run(["d1", "execute", dbName, "--local", "--command=INSERT INTO admin_users(user_id,username,display_name,role_id,enabled,created_at,updated_at) VALUES('owner2','owner2','Second Owner','owner',1,1,1)", "--config=" + config], false);
   run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_users SET username='attacker' WHERE user_id='owner'", "--config=" + config], false);
   run(["d1", "execute", dbName, "--local", "--command=DELETE FROM admin_users WHERE user_id='owner'", "--config=" + config], false);
 
