@@ -36,7 +36,7 @@ export function splitTranslationText(value, maxBytes = MAX_QUERY_BYTES) {
   return chunks;
 }
 
-export async function translateText(value, targetLang, fetchImpl = fetch, contactEmail = "") {
+export async function translateText(value, targetLang, fetchImpl = fetch, contactEmail = "", env = {}) {
   const text = String(value || "");
   if (!text.trim() || !["ar","en"].includes(targetLang)) return text;
   const sourceLang = detectTextLanguage(text);
@@ -46,7 +46,31 @@ export async function translateText(value, targetLang, fetchImpl = fetch, contac
   const translated = [];
   const clean = value => String(value || "").replace(/<[^>]*>/g, "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
   const requestChunk = async chunk => {
-    let primaryError;
+    const providerErrors = [];
+    if (env.MICROSOFT_TRANSLATOR_KEY) {
+      try {
+        const params = new URLSearchParams({ "api-version": "3.0", from: sourceLang, to: targetLang });
+        const headers = {
+          "content-type": "application/json",
+          "accept": "application/json",
+          "Ocp-Apim-Subscription-Key": env.MICROSOFT_TRANSLATOR_KEY
+        };
+        if (env.MICROSOFT_TRANSLATOR_REGION) headers["Ocp-Apim-Subscription-Region"] = env.MICROSOFT_TRANSLATOR_REGION;
+        const response = await fetchImpl("https://api.cognitive.microsofttranslator.com/translate?" + params.toString(), {
+          method: "POST",
+          headers,
+          body: JSON.stringify([{ text: chunk }]),
+          signal: AbortSignal.timeout(10000)
+        });
+        if (!response.ok) throw new Error("azure_translator_http_" + response.status);
+        const payload = await response.json();
+        const translatedText = payload?.[0]?.translations?.find(item => item.to === targetLang)?.text || payload?.[0]?.translations?.[0]?.text;
+        if (typeof translatedText !== "string" || !translatedText.trim()) throw new Error("azure_translator_empty_response");
+        return clean(translatedText);
+      } catch (error) {
+        providerErrors.push(error?.message || "azure_translator_error");
+      }
+    }
     try {
       const params = new URLSearchParams({ q: chunk, langpair: sourceLang + "|" + targetLang });
       if (contactEmail) params.set("de", contactEmail);
@@ -62,7 +86,7 @@ export async function translateText(value, targetLang, fetchImpl = fetch, contac
       }
       return clean(payload.responseData.translatedText);
     } catch (error) {
-      primaryError = error;
+      providerErrors.push(error?.message || "mymemory_error");
     }
     const fallbackErrors = [];
     for (const endpoint of ["https://libretranslate.de/translate","https://translate.terraprint.co/translate"]) {
@@ -83,7 +107,7 @@ export async function translateText(value, targetLang, fetchImpl = fetch, contac
         fallbackErrors.push(fallbackError?.message || "fallback_error");
       }
     }
-    throw new Error("translation_providers_failed:" + (primaryError?.message || "primary_error") + ":" + fallbackErrors.join("|"));
+    throw new Error("translation_providers_failed:" + providerErrors.join("|") + ":" + fallbackErrors.join("|"));
   };
   for (let index = 0; index < chunks.length; index += 3) {
     const batch = await Promise.all(chunks.slice(index,index + 3).map(requestChunk));
@@ -119,7 +143,7 @@ export async function translateListing(env, listingId, targetLang, fetchImpl = f
   try {
     const translated = [];
     for (let index = 0; index < FIELDS.length; index++) {
-      translated.push(await translateText(source[index],targetLang,fetchImpl,env.TRANSLATION_CONTACT_EMAIL || ""));
+      translated.push(await translateText(source[index],targetLang,fetchImpl,env.TRANSLATION_CONTACT_EMAIL || "",env));
     }
     await db.prepare("INSERT OR REPLACE INTO listing_translations(listing_id,target_lang,source_hash,title,description,location,address,deal_type,property_type,price_period,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(listingId,targetLang,sourceHash,...translated,new Date().toISOString()).run();
     await db.prepare("DELETE FROM admin_settings WHERE setting_key=?").bind(retryKey).run();
