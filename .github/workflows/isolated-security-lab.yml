@@ -49,35 +49,39 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)" fetch --no-tags origin d1-backups
           latest="$(git ls-tree -r --name-only origin/d1-backups backups/d1 | sort -r | head -n 1)"
           test -n "$latest" || { echo "::error::No encrypted D1 backup found."; exit 1; }
-          git show "origin/d1-backups:$latest" > /tmp/regal-homes-lab.sql.enc
+          git show "origin/d1-backups:$latest" > /dev/shm/regal-homes-lab.sql.enc
           echo "Using encrypted snapshot: $latest"
       - name: Decrypt and sanitize isolated database snapshot
         shell: bash
         run: |
           set -euo pipefail
-          node scripts/d1-backup-crypto.mjs decrypt /tmp/regal-homes-lab.sql.enc /tmp/regal-homes-source.sql
-          python3 tests/prepare-security-lab-db.py /tmp/regal-homes-source.sql /tmp/regal-homes-security-lab.sql
-          rm -f /tmp/regal-homes-lab.sql.enc /tmp/regal-homes-source.sql
+          umask 077
+          node scripts/d1-backup-crypto.mjs decrypt /dev/shm/regal-homes-lab.sql.enc /dev/shm/regal-homes-source.sql
+          python3 tests/prepare-security-lab-db.py /dev/shm/regal-homes-source.sql /dev/shm/regal-homes-security-lab.sql
+          rm -f /dev/shm/regal-homes-lab.sql.enc /dev/shm/regal-homes-source.sql
       - name: Restore snapshot into local-only D1 emulator
         shell: bash
         run: |
           set -euo pipefail
-          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=/tmp/regal-homes-security-lab.sql --config=wrangler.security-lab.toml
-          rm -f /tmp/regal-homes-security-lab.sql
+          umask 077
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=/dev/shm/regal-homes-security-lab.sql --config=wrangler.security-lab.toml
+          rm -f /dev/shm/regal-homes-security-lab.sql
       - name: Seed synthetic admin and MFA in isolated D1
         run: |
           set -euo pipefail
           node tests/seed-security-lab-admin.mjs
-          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=/tmp/regal-l8-seed.sql --config=wrangler.security-lab.toml
-          rm -f /tmp/regal-l8-seed.sql
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=/dev/shm/regal-l8-seed.sql --config=wrangler.security-lab.toml
+          rm -f /dev/shm/regal-l8-seed.sql
       - name: Start isolated local Worker
         shell: bash
         run: |
           set -euo pipefail
-          LAB_MFA_KEY="$(node -e 'const c=require("fs").readFileSync("/tmp/regal-l8-credentials.json","utf8");process.stdout.write(JSON.parse(c).rootKey)')"
+          umask 077
+          LAB_MFA_KEY="$(node -e 'const c=require("fs").readFileSync("/dev/shm/regal-l8-credentials.json","utf8");process.stdout.write(JSON.parse(c).rootKey)')"
           npx --yes wrangler@4.171.0 dev --local --ip 127.0.0.1 --port 8787 --var "MFA_ENCRYPTION_KEY:$LAB_MFA_KEY" --config=wrangler.security-lab.toml > /tmp/regal-homes-security-lab-worker.log 2>&1 &
           echo $! > /tmp/regal-homes-security-lab-worker.pid
           worker_pid="$(cat /tmp/regal-homes-security-lab-worker.pid)"
@@ -109,7 +113,7 @@ jobs:
           if [ -f /tmp/regal-homes-security-lab-worker.pid ]; then
             kill "$(cat /tmp/regal-homes-security-lab-worker.pid)" 2>/dev/null || true
           fi
-          rm -f /tmp/regal-l8-credentials.json /tmp/regal-l8-seed.sql /tmp/regal-homes-source.sql /tmp/regal-homes-lab.sql.enc /tmp/regal-homes-security-lab.sql
+          rm -f /dev/shm/regal-l8-credentials.json /dev/shm/regal-l8-seed.sql /dev/shm/regal-homes-source.sql /dev/shm/regal-homes-lab.sql.enc /dev/shm/regal-homes-security-lab.sql
       - name: Publish sanitized diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
