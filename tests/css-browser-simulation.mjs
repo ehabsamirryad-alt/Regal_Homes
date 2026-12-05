@@ -2,13 +2,21 @@ import { strict as assert } from "node:assert";
 import { createServer } from "node:http";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { chromium, firefox, webkit } from "playwright";
-import AxeBuilder from "@axe-core/playwright";
+import axe from "axe-core";
 import styles from "../styles.js";
 const worker = await readFile(new URL("../worker.js", import.meta.url), "utf8");
 const screenshotDir = process.env.AEGIS_SCREENSHOT_DIR || "/tmp/aegis-visual";
 await mkdir(screenshotDir, { recursive: true });
 async function runAegisA11yAudit(page, name, viewportWidth) {
-  const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  await page.evaluate(({ source, nonceValue }) => new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.nonce = nonceValue;
+    script.textContent = source;
+    script.onload = resolve;
+    script.onerror = reject;
+    document.head.append(script);
+  }), { source: axe.source, nonceValue: nonce });
+  const result = await page.evaluate(async () => window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } }));
   const report = {
     page: name,
     viewportWidth,
