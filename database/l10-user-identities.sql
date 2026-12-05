@@ -278,3 +278,17 @@ BEGIN
   DELETE FROM admin_user_mfa_recovery_codes
   WHERE user_id='owner' AND code_hash=OLD.code_hash;
 END;
+
+
+-- Legacy Worker inserts only the original session columns. Fill L10 metadata so an Owner
+-- session created during an emergency rollback remains inspectable after L10 is re-deployed.
+CREATE TRIGGER IF NOT EXISTS admin_sessions_fill_l10_metadata
+AFTER INSERT ON admin_sessions
+WHEN NEW.session_id IS NULL
+BEGIN
+  UPDATE admin_sessions
+  SET session_id=lower(hex(randomblob(16))),
+      created_at=CASE WHEN COALESCE(NEW.created_at,0)=0 THEN unixepoch()*1000 ELSE NEW.created_at END,
+      last_seen=CASE WHEN COALESCE(NEW.last_seen,0)=0 THEN unixepoch()*1000 ELSE NEW.last_seen END
+  WHERE token_hash=NEW.token_hash;
+END;
