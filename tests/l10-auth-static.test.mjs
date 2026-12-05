@@ -120,4 +120,11 @@ test("D1 itself blocks privileged roles without MFA and blocks privileged MFA re
   assert.match(schema, /admin_users_require_mfa_for_privileged_role/);
   assert.match(schema, /admin_user_mfa_prevent_privileged_disable/);
   assert.match(schema, /admin_user_mfa_prevent_privileged_delete/);
+  assert.match(migration, /admin_config_sync_owner_credential/);
+  assert.match(migration, /admin_mfa_config_sync_owner_state/);
+  assert.match(migration, /admin_mfa_config_block_owner_disable/);
+  assert.match(migration, /admin_mfa_recovery_codes_sync_owner_use/);
+  assert.match(schema, /admin_config_sync_owner_credential/);
+  assert.match(schema, /admin_mfa_config_sync_owner_state/);
+
 });
