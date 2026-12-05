@@ -45,6 +45,8 @@ jobs:
           node --check admin-auth-l10.js
           node --check tests/l10-auth-static.test.mjs
           node --check tests/l10-auth-lifecycle.mjs
+          node --check tests/admin-ui-script.test.mjs
+          node --test tests/admin-ui-script.test.mjs
           node --test tests/l10-auth-static.test.mjs
           node --check tests/security-lab-l8.mjs
           node --check tests/seed-security-lab-admin.mjs
