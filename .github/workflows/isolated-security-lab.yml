@@ -104,6 +104,7 @@ jobs:
           if [ -f /tmp/regal-homes-security-lab-worker.pid ]; then
             kill "$(cat /tmp/regal-homes-security-lab-worker.pid)" 2>/dev/null || true
           fi
+          rm -f /tmp/regal-l8-credentials.json /tmp/regal-l8-seed.sql /tmp/regal-homes-source.sql /tmp/regal-homes-lab.sql.enc /tmp/regal-homes-security-lab.sql
       - name: Publish sanitized diagnostics
         if: always()
         uses: actions/upload-artifact@v4
