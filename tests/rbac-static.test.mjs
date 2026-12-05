@@ -52,6 +52,6 @@ test("REGAL SENTINEL exposes a separate protected admin dashboard and read API",
 test("Minute monitor stores deduplicated advisory findings without self-modifying code", () => {
   assert.match(worker, /async scheduled\(controller,env,ctx\)/);
   assert.match(worker, /async function upsertSentinelFinding/);
-  assert.match(worker, /fingerprint TEXT NOT NULL UNIQUE/);
+  assert.match(migration, /fingerprint TEXT NOT NULL UNIQUE/);
   assert.match(worker, /لا يغيّر الكود أو الصلاحيات ولا ينشر تحديثات تلقائياً/);
 });
