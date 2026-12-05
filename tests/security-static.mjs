@@ -1,6 +1,6 @@
 // Static defensive checks; run with node tests/security-static.mjs.
 import {readFileSync} from "node:fs";
-const s=readFileSync(new URL("../worker.js",import.meta.url),"utf8"),passwordSource=readFileSync(new URL("../passwords.js",import.meta.url),"utf8"),stylesSource=readFileSync(new URL("../styles.js",import.meta.url),"utf8"),mfaSource=readFileSync(new URL("../mfa.js",import.meta.url),"utf8"),translationSource=readFileSync(new URL("../translations.mjs",import.meta.url),"utf8"),checks=[];
+const s=readFileSync(new URL("../worker.js",import.meta.url),"utf8"),passwordSource=readFileSync(new URL("../passwords.js",import.meta.url),"utf8"),stylesSource=readFileSync(new URL("../styles.js",import.meta.url),"utf8"),mfaSource=readFileSync(new URL("../mfa.js",import.meta.url),"utf8"),authSource=readFileSync(new URL("../admin-auth-l10.js",import.meta.url),"utf8"),translationSource=readFileSync(new URL("../translations.mjs",import.meta.url),"utf8"),checks=[];
 function test(name,ok,detail=""){checks.push({name,ok,detail});}
 test("MFA TOTP uses six digits and 30-second time steps",/digits: "6"/.test(mfaSource)&&/period: "30"/.test(mfaSource)&&/String\(binary % 1000000\)\.padStart\(6, "0"\)/.test(mfaSource));
 test("MFA secret encryption uses AES-256-GCM",/name: "AES-GCM"/.test(mfaSource)&&/raw\.length !== 32/.test(mfaSource));
