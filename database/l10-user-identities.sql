@@ -201,3 +201,69 @@ WHEN OLD.role_id='owner'
 BEGIN
  SELECT RAISE(ABORT,'owner permissions are immutable');
 END;
+
+
+-- Keep the bootstrap Owner's legacy singleton state and L10 state synchronized in both directions.
+-- This makes a code-only emergency rollback safe and allows a later L10 re-deploy after Owner changes
+-- made while the legacy Worker is temporarily active.
+CREATE TRIGGER IF NOT EXISTS admin_config_sync_owner_credential
+AFTER UPDATE OF password_hash ON admin_config
+WHEN EXISTS (SELECT 1 FROM admin_users WHERE user_id='owner' AND enabled=1 AND role_id='owner')
+BEGIN
+  UPDATE admin_user_credentials
+  SET password_hash=NEW.password_hash,password_changed_at=unixepoch()*1000,force_password_change=0
+  WHERE user_id='owner';
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_mfa_config_block_owner_disable
+BEFORE UPDATE OF enabled ON admin_mfa_config
+WHEN NEW.enabled=0
+ AND EXISTS (SELECT 1 FROM admin_users WHERE user_id='owner' AND enabled=1 AND role_id='owner')
+BEGIN
+  SELECT RAISE(ABORT,'bootstrap Owner MFA cannot be disabled');
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_mfa_config_block_owner_delete
+BEFORE DELETE ON admin_mfa_config
+WHEN EXISTS (SELECT 1 FROM admin_users WHERE user_id='owner' AND enabled=1 AND role_id='owner')
+BEGIN
+  SELECT RAISE(ABORT,'bootstrap Owner MFA configuration cannot be deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_mfa_config_sync_owner_state
+AFTER UPDATE OF enabled,secret_ciphertext,last_totp_counter ON admin_mfa_config
+WHEN EXISTS (SELECT 1 FROM admin_user_mfa WHERE user_id='owner')
+BEGIN
+  UPDATE admin_user_mfa
+  SET enabled=NEW.enabled,
+      secret_ciphertext=NEW.secret_ciphertext,
+      last_totp_counter=CASE
+        WHEN OLD.secret_ciphertext IS NOT NEW.secret_ciphertext THEN NEW.last_totp_counter
+        ELSE MAX(last_totp_counter,NEW.last_totp_counter)
+      END,
+      updated_at=NEW.updated_at
+  WHERE user_id='owner';
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_mfa_recovery_codes_sync_owner_insert
+AFTER INSERT ON admin_mfa_recovery_codes
+BEGIN
+  INSERT OR IGNORE INTO admin_user_mfa_recovery_codes(user_id,code_hash,created_at,used_at)
+  VALUES('owner',NEW.code_hash,NEW.created_at,NEW.used_at);
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_mfa_recovery_codes_sync_owner_use
+AFTER UPDATE OF used_at ON admin_mfa_recovery_codes
+WHEN NEW.used_at IS NOT NULL
+BEGIN
+  UPDATE admin_user_mfa_recovery_codes
+  SET used_at=COALESCE(used_at,NEW.used_at)
+  WHERE user_id='owner' AND code_hash=NEW.code_hash;
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_mfa_recovery_codes_sync_owner_delete
+AFTER DELETE ON admin_mfa_recovery_codes
+BEGIN
+  DELETE FROM admin_user_mfa_recovery_codes
+  WHERE user_id='owner' AND code_hash=OLD.code_hash;
+END;
