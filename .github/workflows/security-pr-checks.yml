@@ -101,6 +101,8 @@ jobs:
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=tests/rbac-lab-fixture.sql --config=wrangler.security-lab.toml
           node tests/seed-security-lab-admin.mjs
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=/dev/shm/regal-l8-seed.sql --config=wrangler.security-lab.toml
+          # The migration rehearsal separately verifies preservation of a legacy session; clear that synthetic row for deterministic session-lifecycle fixture counts.
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --command="DELETE FROM admin_sessions" --config=wrangler.security-lab.toml
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=tests/rbac-session-fixture.sql --config=wrangler.security-lab.toml
           rm -f /dev/shm/regal-l8-seed.sql
       - name: Simulate production-era D1 schema upgrade to L10
