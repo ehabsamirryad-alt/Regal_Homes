@@ -70,6 +70,15 @@ jobs:
           umask 077
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=/dev/shm/regal-homes-security-lab.sql --config=wrangler.security-lab.toml
           rm -f /dev/shm/regal-homes-security-lab.sql
+      - name: Apply additive RBAC and session-revocation migration in isolated D1
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --command="SELECT session_id FROM admin_sessions LIMIT 0" --config=wrangler.security-lab.toml >/dev/null 2>&1; then
+            npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/rbac-session-revocation.sql --config=wrangler.security-lab.toml
+          else
+            echo "RBAC/session schema already exists in the restored snapshot; migration skipped."
+          fi
       - name: Seed synthetic admin and MFA in isolated D1
         run: |
           set -euo pipefail
