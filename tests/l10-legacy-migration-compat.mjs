@@ -52,6 +52,8 @@ try {
   assert.equal(Number(owner[0].mfa_enabled), 1);
   assert.equal(owner[0].secret_ciphertext, "v1:synthetic-encrypted-owner-secret");
   assert.equal(Number(owner[0].last_totp_counter), 123456);
+  assert.equal(Number(query("SELECT COUNT(*) AS n FROM listings WHERE status='published'")[0].n), 6, "all six legacy published listings must survive the identity migration");
+  assert.equal(query("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('api_rate_limits','admin_settings','security_events','public_page_visits','listings')")[0].n, 5, "legacy Worker runtime tables must remain present after migration");
 
   const sessions = query("SELECT session_id,user_id,created_at,last_seen,revoked_at FROM admin_sessions");
   assert.equal(sessions.length, 1);
