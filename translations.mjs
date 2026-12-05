@@ -44,20 +44,42 @@ export async function translateText(value, targetLang, fetchImpl = fetch, contac
   const chunks = splitTranslationText(text);
   if (chunks.length > 50) throw new Error("translation_text_too_long");
   const translated = [];
+  const clean = value => String(value || "").replace(/<[^>]*>/g, "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
   const requestChunk = async chunk => {
-    const params = new URLSearchParams({ q: chunk, langpair: sourceLang + "|" + targetLang });
-    if (contactEmail) params.set("de", contactEmail);
-    const response = await fetchImpl("https://api.mymemory.translated.net/get?" + params.toString(), {
-      method: "GET",
-      headers: { "accept": "application/json" },
-      signal: AbortSignal.timeout(10000)
-    });
-    if (!response.ok) throw new Error("translation_provider_http_" + response.status);
-    const payload = await response.json();
-    if (Number(payload?.responseStatus) !== 200 || typeof payload?.responseData?.translatedText !== "string") {
-      throw new Error("translation_provider_rejected_request");
+    let primaryError;
+    try {
+      const params = new URLSearchParams({ q: chunk, langpair: sourceLang + "|" + targetLang });
+      if (contactEmail) params.set("de", contactEmail);
+      const response = await fetchImpl("https://api.mymemory.translated.net/get?" + params.toString(), {
+        method: "GET",
+        headers: { "accept": "application/json" },
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!response.ok) throw new Error("mymemory_http_" + response.status);
+      const payload = await response.json();
+      if (Number(payload?.responseStatus) !== 200 || typeof payload?.responseData?.translatedText !== "string") {
+        throw new Error("mymemory_rejected_request");
+      }
+      return clean(payload.responseData.translatedText);
+    } catch (error) {
+      primaryError = error;
     }
-    return payload.responseData.translatedText.replace(/<[^>]*>/g, "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
+    try {
+      const response = await fetchImpl("https://translate.argosopentech.com/translate", {
+        method: "POST",
+        headers: { "content-type": "application/json", "accept": "application/json" },
+        body: JSON.stringify({ q: chunk, source: sourceLang, target: targetLang, format: "text" }),
+        signal: AbortSignal.timeout(12000)
+      });
+      if (!response.ok) throw new Error("libretranslate_http_" + response.status);
+      const payload = await response.json();
+      if (typeof payload?.translatedText !== "string" || !payload.translatedText.trim()) {
+        throw new Error("libretranslate_empty_response");
+      }
+      return clean(payload.translatedText);
+    } catch (fallbackError) {
+      throw new Error("translation_providers_failed:" + (primaryError?.message || "primary_error") + ":" + (fallbackError?.message || "fallback_error"));
+    }
   };
   for (let index = 0; index < chunks.length; index += 3) {
     const batch = await Promise.all(chunks.slice(index,index + 3).map(requestChunk));
