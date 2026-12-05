@@ -127,6 +127,39 @@ BEGIN
  SELECT RAISE(ABORT,'owner role cannot be assigned to another user');
 END;
 
+CREATE TRIGGER IF NOT EXISTS admin_users_require_mfa_for_privileged_role
+BEFORE UPDATE OF role_id ON admin_users
+WHEN NEW.role_id IN ('owner','admin','editor')
+ AND OLD.role_id<>NEW.role_id
+ AND NOT EXISTS (
+   SELECT 1 FROM admin_user_mfa m
+   WHERE m.user_id=NEW.user_id AND m.enabled=1 AND m.secret_ciphertext IS NOT NULL
+ )
+BEGIN
+ SELECT RAISE(ABORT,'MFA must be enabled before assigning a privileged role');
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_user_mfa_prevent_privileged_disable
+BEFORE UPDATE OF enabled ON admin_user_mfa
+WHEN NEW.enabled=0
+ AND EXISTS (
+   SELECT 1 FROM admin_users u
+   WHERE u.user_id=OLD.user_id AND u.role_id IN ('owner','admin','editor')
+ )
+BEGIN
+ SELECT RAISE(ABORT,'privileged users must be demoted before MFA is disabled');
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_user_mfa_prevent_privileged_delete
+BEFORE DELETE ON admin_user_mfa
+WHEN EXISTS (
+  SELECT 1 FROM admin_users u
+  WHERE u.user_id=OLD.user_id AND u.role_id IN ('owner','admin','editor')
+)
+BEGIN
+ SELECT RAISE(ABORT,'privileged users must be demoted before MFA is removed');
+END;
+
 CREATE TRIGGER IF NOT EXISTS admin_users_block_bootstrap_owner_delete
 BEFORE DELETE ON admin_users
 WHEN OLD.user_id='owner'
