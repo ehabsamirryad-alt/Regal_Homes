@@ -66,8 +66,16 @@ jobs:
         run: npm install --no-save --package-lock=false playwright
       - name: Install Chromium, Firefox, and WebKit
         run: npx playwright install --with-deps chromium firefox webkit
-      - name: Responsive CSS and CSP browser simulation
+      - name: Responsive CSS, CSP and visual browser simulation
         run: node tests/css-browser-simulation.mjs
+      - name: Upload homepage and admin visual audit snapshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: regal-homes-ui-audit-${{ github.run_id }}
+          path: artifacts/ui-audit/*.png
+          if-no-files-found: ignore
+          retention-days: 7
   production-smoke:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     permissions:
