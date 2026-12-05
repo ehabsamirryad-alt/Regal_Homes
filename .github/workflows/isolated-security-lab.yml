@@ -75,9 +75,11 @@ jobs:
         run: |
           set -euo pipefail
           has_session_column=0
-          has_rbac_tables=0
+          has_rbac_tables=1
           if npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --command="SELECT session_id FROM admin_sessions LIMIT 0" --config=wrangler.security-lab.toml >/dev/null 2>&1; then has_session_column=1; fi
-          if npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --command="SELECT role_id FROM admin_role_permissions LIMIT 0" --config=wrangler.security-lab.toml >/dev/null 2>&1; then has_rbac_tables=1; fi
+          for table in admin_roles admin_permissions admin_role_permissions admin_users; do
+            if ! npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --command="SELECT * FROM $table LIMIT 0" --config=wrangler.security-lab.toml >/dev/null 2>&1; then has_rbac_tables=0; fi
+          done
           if [ "$has_session_column" = "1" ] && [ "$has_rbac_tables" = "1" ]; then
             echo "RBAC/session schema already exists in the restored snapshot; migration skipped."
           elif [ "$has_session_column" = "0" ] && [ "$has_rbac_tables" = "0" ]; then
