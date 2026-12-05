@@ -57,7 +57,11 @@ jobs:
           DB_ID="$(printf '%s' "$response" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(!x.success||!x.result?.uuid)process.exit(2);process.stdout.write(x.result.uuid)})')"
           test -n "$DB_ID"
           cleanup() {
-            curl -fsS -X DELETE "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/d1/database/$DB_ID" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" >/dev/null || true
+            if ! curl -fsS -X DELETE "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/d1/database/$DB_ID" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const x=JSON.parse(s);if(!x.success)process.exit(1)}catch(e){process.exit(1)}})'; then
+              echo "::error::Temporary restore database deletion could not be verified."
+              rm -f /dev/shm/regal-homes-restore.sql /dev/shm/regal-homes-d1.sql.enc /tmp/wrangler.restore.toml
+              exit 1
+            fi
             rm -f /dev/shm/regal-homes-restore.sql /dev/shm/regal-homes-d1.sql.enc /tmp/wrangler.restore.toml
           }
           trap cleanup EXIT
@@ -73,3 +77,8 @@ jobs:
           npx --yes wrangler@4 d1 execute "$name" --remote --file=/dev/shm/regal-homes-restore.sql --config=/tmp/wrangler.restore.toml
           RESTORE_D1_ID="$DB_ID" node scripts/verify-d1-restore.mjs
           echo "Isolated restore drill passed; temporary D1 database will now be deleted."
+      - name: Erase any remaining restore plaintext
+        if: always()
+        shell: bash
+        run: |
+          rm -f /dev/shm/regal-homes-restore.sql /dev/shm/regal-homes-d1.sql.enc /tmp/wrangler.restore.toml
