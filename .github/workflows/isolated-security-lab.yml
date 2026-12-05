@@ -110,7 +110,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: regal-homes-security-lab-${{ github.run_id }}
-          path: /tmp/regal-homes-security-lab-worker.log
+          path: |
+            /tmp/regal-homes-security-lab-worker.log
+            /tmp/regal-l8-report.json
           if-no-files-found: ignore
           retention-days: 14
       - name: Security lab summary
@@ -129,6 +131,11 @@ jobs:
             echo "- L8: ephemeral synthetic admin, password+TOTP, recovery-code replay, trusted session, logout"
             echo "- Synthetic MFA key and credentials exist only in the isolated runner; production credentials are never read"
             echo "- Automatic production code changes/deployments: disabled; findings require review"
+            if [ -f /tmp/regal-l8-report.json ]; then
+              echo ""
+              echo "### L8 machine-readable results"
+              cat /tmp/regal-l8-report.json
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
   failure-triage:
