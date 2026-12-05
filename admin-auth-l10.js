@@ -156,7 +156,8 @@ export async function handleL10Auth(request, env, route) {
       const cookies = await createBoundSession(request, env, row.user_id, true, now);
       await audit(env.DB, row.user_id, "mfa_verify", "success", usedRecovery ? "recovery_code" : "totp", now);
       return json({ ok: true, mfaVerified: true, forcePasswordChange: Number(activeUser.force_password_change) === 1 }, 200, { "set-cookie": cookies });
-    } catch {
+    } catch (error) {
+      console.error("l10_mfa_verify_error", String(error?.name || "Error").slice(0, 80), String(error?.message || "").replace(/[\\r\\n\\t]/g, " ").slice(0, 240));
       return json({ error: "تعذر إكمال التحقق الإضافي." }, 503);
     }
   }
