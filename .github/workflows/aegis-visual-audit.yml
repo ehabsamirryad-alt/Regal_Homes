@@ -11,6 +11,7 @@ on:
       - "worker.js"
       - "styles.js"
       - "tests/css-browser-simulation.mjs"
+      - "tests/security-static.mjs"
       - ".github/workflows/aegis-visual-audit.yml"
   pull_request:
     branches: [main]
