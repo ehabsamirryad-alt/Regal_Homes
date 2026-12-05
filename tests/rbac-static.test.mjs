@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 const worker = await readFile(new URL("../worker.js", import.meta.url), "utf8");
-const migration = await readFile(new URL("../database/rbac-session-revocation.sql", import.meta.url), "utf8");\nconst auth = await readFile(new URL("../admin-auth-l10.js", import.meta.url), "utf8");
+const migration = await readFile(new URL("../database/rbac-session-revocation.sql", import.meta.url), "utf8");
+const auth = await readFile(new URL("../admin-auth-l10.js", import.meta.url), "utf8");
 const sentinelMigration = await readFile(new URL("../database/sentinel-activity.sql", import.meta.url), "utf8");
 const wrangler = await readFile(new URL("../wrangler.toml", import.meta.url), "utf8");
 
