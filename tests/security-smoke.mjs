@@ -1,7 +1,12 @@
-// Layered, non-destructive production checks. Run: node tests/security-smoke.mjs
-// Run one level: SECURITY_LEVEL=3 node tests/security-smoke.mjs
-const base=(process.env.BASE_URL||"https://www.regalhomes.workers.dev").replace(/\/$/,"");
-const level=Math.max(1,Math.min(5,Number(process.env.SECURITY_LEVEL||5)));
+// Layered security checks. Production runs are limited to harmless public-page checks.
+// Levels 2-5 probe protected endpoints and MUST run only against an isolated local/staging Worker.
+// Run locally: BASE_URL=http://127.0.0.1:8787 SECURITY_LEVEL=5 node tests/security-smoke.mjs
+const base=(process.env.BASE_URL||"http://127.0.0.1:8787").replace(/\/$/,"");
+const level=Math.max(1,Math.min(5,Number(process.env.SECURITY_LEVEL||1)));
+const target=new URL(base);
+if(level>1 && (target.hostname==="www.regalhomes.workers.dev" || target.hostname==="regalhomes.workers.dev" || target.hostname==="regalhomesegypt.com" || target.hostname==="www.regalhomesegypt.com")) {
+ throw new Error("Security levels 2-5 send deliberate unauthorized probes. Production target blocked; use an isolated local/staging Worker.");
+}
 const results=[];
 async function request(name,path,{method="GET",headers={},body,expected=[200],inspect}={}){
  try{const r=await fetch(base+path,{method,headers,body,redirect:"manual",signal:AbortSignal.timeout(20000)}),t=await r.text(),headerOk=!!r.headers.get("content-security-policy")&&r.headers.get("x-content-type-options")==="nosniff"&&r.headers.get("x-frame-options")==="DENY"&&!!r.headers.get("strict-transport-security"),details=inspect?inspect(r,t):{},inspectOk=details.assertionOk!==false;results.push({level,name,status:r.status,expected,ok:expected.includes(r.status)&&headerOk&&inspectOk,securityHeadersOk:headerOk,headers:{csp:!!r.headers.get("content-security-policy"),nosniff:r.headers.get("x-content-type-options")==="nosniff",frame:r.headers.get("x-frame-options"),hsts:!!r.headers.get("strict-transport-security"),cache:r.headers.get("cache-control")},bodyLength:t.length,...(r.status>=500?{bodyPreview:t.slice(0,4500)}:{}),...details});}
