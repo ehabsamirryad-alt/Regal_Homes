@@ -48,6 +48,9 @@ digest = hashlib.pbkdf2_hmac("sha256", random_password.encode(), salt.encode(), 
 dummy_hash = "pbkdf2-sha256$100000$" + salt + "$" + digest
 db.execute("UPDATE admin_config SET password_hash=? WHERE id=1", (dummy_hash,))
 
+# Exclude Cloudflare internal metadata; Wrangler creates its own local metadata.
+db.execute('DROP TABLE IF EXISTS "_cf_KV"')
+
 listing_count = db.execute("SELECT COUNT(*) FROM listings").fetchone()[0]
 translation_count = db.execute("SELECT COUNT(*) FROM listing_translations").fetchone()[0]
 admin_count = db.execute("SELECT COUNT(*) FROM admin_config").fetchone()[0]
