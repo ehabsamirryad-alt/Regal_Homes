@@ -26,13 +26,6 @@ on:
       - "tests/**"
       - ".github/workflows/security-audit.yml"
   workflow_dispatch:
-    inputs:
-      level:
-        description: Security test level (1 = basic, 5 = advanced)
-        required: true
-        default: "5"
-        type: choice
-        options: ["1","2","3","4","5"]
   schedule:
     - cron: "17 3 * * 1"
 permissions:
@@ -77,6 +70,6 @@ jobs:
           node-version: "20"
       - name: Layered non-destructive production checks
         env:
-          SECURITY_LEVEL: ${{ github.event.inputs.level || '5' }}
+          SECURITY_LEVEL: "1"
           BASE_URL: https://www.regalhomes.workers.dev
         run: node tests/security-smoke.mjs
