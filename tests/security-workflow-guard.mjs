@@ -76,7 +76,7 @@ if (migrationStep < 0 || deployStep < 0 || migrationStep > deployStep) {
   failures.push("production deployment must apply pending D1 migrations before deploying Worker code");
 }
 const migration = await readFile("database/migrations/20261205_aegis_rbac_sessions.sql", "utf8");
-for (const required of ["CREATE TABLE admin_roles", "CREATE TABLE admin_role_permissions", "CREATE TABLE admin_users", "ALTER TABLE admin_sessions ADD COLUMN user_id"]) {
+for (const required of ["CREATE TABLE admin_roles", "CREATE TABLE admin_role_permissions", "CREATE TABLE admin_users", "ALTER TABLE admin_sessions ADD COLUMN user_id", "ALTER TABLE admin_sessions ADD COLUMN metadata_ciphertext"]) {
   if (!migration.includes(required)) failures.push("AEGIS migration missing " + required);
 }
 if (/actions\/upload-artifact@/.test(backup)) {
