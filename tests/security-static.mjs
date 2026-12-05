@@ -11,6 +11,9 @@ test("Admin listing mutations use deny-by-default RBAC permissions",s.includes('
 test("Security center and device revocation enforce distinct permissions",s.includes('hasPermission("security.read")')&&s.includes('hasPermission("devices.revoke")'));
 test("Session inventory and revocation require explicit permissions",s.includes('hasPermission("sessions.read")')&&s.includes('hasPermission("sessions.revoke")'));
 test("Session inventory never serializes bearer token hashes",s.includes('sessions:rows.map(x=>({sessionId:x.session_id,userId:x.user_id')&&!/tokenHash\s*:\s*x\.token_hash/.test(s));
+test("Session metadata is encrypted before D1 persistence",s.includes('encryptSessionMetadata({ip,userAgent:clientUA},env.MFA_ENCRYPTION_KEY)')&&s.includes('metadata_ciphertext'));
+test("Session metadata is decrypted only for authorized session inventory",s.includes('decryptSessionMetadata(x.metadata_ciphertext,env.MFA_ENCRYPTION_KEY)')&&s.includes('hasPermission("sessions.read")'));
+
 test("Role escalation is restricted to users.manage and owner cannot be demoted",s.includes('hasPermission("users.manage")')&&s.includes('Number(b.userId)===1'));
 
 test("Admin security read enforces session",/if\(p==="\/api\/admin\/security"&&m==="GET"\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
