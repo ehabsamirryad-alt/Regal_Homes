@@ -22,6 +22,6 @@ const sql = [
   "INSERT INTO admin_mfa_config(id,enabled,secret_ciphertext,last_totp_counter,created_at,updated_at) VALUES(1,1," + q(encryptedSecret) + ",-1,unixepoch()*1000,unixepoch()*1000);",
   ...recoveryHashes.map(hash => "INSERT INTO admin_mfa_recovery_codes(code_hash,created_at,used_at) VALUES(" + q(hash) + ",unixepoch()*1000,NULL);")
 ].join("\n");
-await writeFile("/tmp/regal-l8-seed.sql", sql, { mode: 0o600 });
-await writeFile("/tmp/regal-l8-credentials.json", JSON.stringify({ password, rootKey, totpSecret: totp.base32, recoveryCode: recoveryCodes[0] }), { mode: 0o600 });
+await writeFile("/dev/shm/regal-l8-seed.sql", sql, { mode: 0o600 });
+await writeFile("/dev/shm/regal-l8-credentials.json", JSON.stringify({ password, rootKey, totpSecret: totp.base32, recoveryCode: recoveryCodes[0] }), { mode: 0o600 });
 console.log(JSON.stringify({ result: "SYNTHETIC_ADMIN_SEEDED", password: "ephemeral", mfa: "enabled", recoveryCodes: 10, productionSecretsUsed: false }));

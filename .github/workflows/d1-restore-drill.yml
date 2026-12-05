@@ -12,11 +12,13 @@ concurrency:
 
 jobs:
   isolated-restore:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: main
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -26,19 +28,21 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          umask 077
           git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)" fetch origin d1-backups
           latest="$(git ls-tree -r --name-only origin/d1-backups backups/d1 | sort -r | head -n 1)"
           test -n "$latest" || { echo "::error::No encrypted backup found on d1-backups."; exit 1; }
-          git show "origin/d1-backups:$latest" > /tmp/regal-homes-d1.sql.enc
+          git show "origin/d1-backups:$latest" > /dev/shm/regal-homes-d1.sql.enc
           echo "Encrypted backup selected: $latest"
       - name: Decrypt and authenticate backup
         env:
           D1_BACKUP_ENCRYPTION_KEY: ${{ secrets.D1_BACKUP_ENCRYPTION_KEY }}
         run: |
           set -euo pipefail
-          node scripts/d1-backup-crypto.mjs decrypt /tmp/regal-homes-d1.sql.enc /tmp/regal-homes-restore.sql
-          grep -q "CREATE TABLE" /tmp/regal-homes-restore.sql
-          chmod 600 /tmp/regal-homes-restore.sql
+          umask 077
+          node scripts/d1-backup-crypto.mjs decrypt /dev/shm/regal-homes-d1.sql.enc /dev/shm/regal-homes-restore.sql
+          grep -q "CREATE TABLE" /dev/shm/regal-homes-restore.sql
+          chmod 600 /dev/shm/regal-homes-restore.sql
       - name: Restore into a new isolated D1 database and verify
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -53,8 +57,12 @@ jobs:
           DB_ID="$(printf '%s' "$response" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(!x.success||!x.result?.uuid)process.exit(2);process.stdout.write(x.result.uuid)})')"
           test -n "$DB_ID"
           cleanup() {
-            curl -fsS -X DELETE "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/d1/database/$DB_ID" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" >/dev/null || true
-            rm -f /tmp/regal-homes-restore.sql /tmp/regal-homes-d1.sql.enc /tmp/wrangler.restore.toml
+            if ! curl -fsS -X DELETE "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/d1/database/$DB_ID" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const x=JSON.parse(s);if(!x.success)process.exit(1)}catch(e){process.exit(1)}})'; then
+              echo "::error::Temporary restore database deletion could not be verified."
+              rm -f /dev/shm/regal-homes-restore.sql /dev/shm/regal-homes-d1.sql.enc /tmp/wrangler.restore.toml
+              exit 1
+            fi
+            rm -f /dev/shm/regal-homes-restore.sql /dev/shm/regal-homes-d1.sql.enc /tmp/wrangler.restore.toml
           }
           trap cleanup EXIT
           cat > /tmp/wrangler.restore.toml <<EOF
@@ -66,6 +74,11 @@ jobs:
           database_name = "$name"
           database_id = "$DB_ID"
           EOF
-          npx --yes wrangler@4 d1 execute "$name" --remote --file=/tmp/regal-homes-restore.sql --config=/tmp/wrangler.restore.toml
+          npx --yes wrangler@4 d1 execute "$name" --remote --file=/dev/shm/regal-homes-restore.sql --config=/tmp/wrangler.restore.toml
           RESTORE_D1_ID="$DB_ID" node scripts/verify-d1-restore.mjs
           echo "Isolated restore drill passed; temporary D1 database will now be deleted."
+      - name: Erase any remaining restore plaintext
+        if: always()
+        shell: bash
+        run: |
+          rm -f /dev/shm/regal-homes-restore.sql /dev/shm/regal-homes-d1.sql.enc /tmp/wrangler.restore.toml
