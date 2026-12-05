@@ -127,6 +127,13 @@ BEGIN
  SELECT RAISE(ABORT,'owner role cannot be assigned to another user');
 END;
 
+CREATE TRIGGER IF NOT EXISTS admin_users_block_privileged_insert
+BEFORE INSERT ON admin_users
+WHEN NEW.role_id IN ('admin','editor')
+BEGIN
+ SELECT RAISE(ABORT,'new accounts must start as Viewer and enroll MFA before promotion');
+END;
+
 CREATE TRIGGER IF NOT EXISTS admin_users_require_mfa_for_privileged_role
 BEFORE UPDATE OF role_id ON admin_users
 WHEN NEW.role_id IN ('owner','admin','editor')
