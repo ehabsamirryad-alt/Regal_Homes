@@ -208,14 +208,27 @@ const wrongOrigin = await fetch(base + "/api/admin/users", {
 assert.equal(wrongOrigin.status, 403, "a mismatched Origin must be rejected even with a valid owner session");
 pass("mismatched Origin mutation is rejected with a valid authenticated session");
 
+// The owner deliberately reset this user's MFA above. Re-enroll a fresh per-user secret before replay/concurrency tests.
+const mfaRestoreJar = jar();
+const mfaRestoreLogin = await call("/api/admin/login", { method: "POST", cookies: mfaRestoreJar, data: { username: "lab.viewer", password: "Strong-Viewer-456!" }, expected: 200 });
+assert.equal(mfaRestoreLogin.data.mfaRequired, false);
+const mfaRestoreStart = await call("/api/admin/mfa/enroll/start", { method: "POST", cookies: mfaRestoreJar, data: { password: "Strong-Viewer-456!" }, expected: 200 });
+userSecret = mfaRestoreStart.data.secret;
+const mfaRestoreConfirm = await call("/api/admin/mfa/enroll/confirm", { method: "POST", cookies: mfaRestoreJar, data: { code: totp(userSecret, Math.floor(Date.now() / 30000) + 1) }, expected: 200 });
+assert.equal(mfaRestoreConfirm.data.recoveryCodes.length, 10);
+pass("Viewer can independently re-enroll MFA after an Owner reset");
+
+const replayAcceptedJar = jar();
+const replayAcceptedLogin = await login("lab.viewer", "Strong-Viewer-456!", replayAcceptedJar);
 const totpReplayJar = jar();
 const totpReplayLogin = await call("/api/admin/login", { method: "POST", cookies: totpReplayJar, data: { username: "lab.viewer", password: "Strong-Viewer-456!" }, expected: 200 });
 assert.equal(totpReplayLogin.data.mfaRequired, true);
-const totpReplay = await call("/api/admin/mfa/verify", { method: "POST", cookies: totpReplayJar, data: { code: editorLogin.code } });
+const totpReplay = await call("/api/admin/mfa/verify", { method: "POST", cookies: totpReplayJar, data: { code: replayAcceptedLogin.code } });
 assert.equal(totpReplay.status, 401, "a previously accepted TOTP must fail on a fresh challenge");
 pass("TOTP counter replay is rejected even when the attacker obtains a new MFA challenge");
 
-while (Math.floor(Date.now() / 30000) <= editorLogin.counter) await new Promise(resolve => setTimeout(resolve, 250));
+const currentMfaState = localD1Query("SELECT last_totp_counter FROM admin_user_mfa WHERE user_id='" + userId.replace(/[^a-zA-Z0-9_-]/g, "") + "'")[0];
+while (Math.floor(Date.now() / 30000) <= Number(currentMfaState?.last_totp_counter ?? -1)) await new Promise(resolve => setTimeout(resolve, 250));
 const concurrentJar = jar();
 const concurrentLogin = await call("/api/admin/login", { method: "POST", cookies: concurrentJar, data: { username: "lab.viewer", password: "Strong-Viewer-456!" }, expected: 200 });
 assert.equal(concurrentLogin.data.mfaRequired, true);
