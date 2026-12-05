@@ -74,6 +74,6 @@ jobs:
           node-version: "20"
       - name: Layered non-destructive production checks
         env:
-          SECURITY_LEVEL: "1"
+          SECURITY_LEVEL: "2"
           BASE_URL: https://www.regalhomes.workers.dev
         run: node tests/security-smoke.mjs
