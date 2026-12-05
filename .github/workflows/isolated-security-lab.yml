@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: regal-homes-isolated-security-lab
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   isolated-lab:
