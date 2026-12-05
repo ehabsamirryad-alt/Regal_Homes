@@ -60,6 +60,12 @@ try {
   assert.equal(query("SELECT COUNT(*) AS n FROM admin_user_mfa_recovery_codes WHERE used_at IS NULL")[0].n, 1);
 
   run(["d1", "execute", dbName, "--local", "--command=INSERT INTO admin_users(user_id,username,display_name,role_id,enabled,created_at,updated_at) VALUES('viewer-fixture','viewer.fixture','Fixture Viewer','viewer',1,1,1)", "--config=" + config]);
+  run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_users SET role_id='editor' WHERE user_id='viewer-fixture'", "--config=" + config], false);
+  run(["d1", "execute", dbName, "--local", "--command=INSERT INTO admin_user_mfa(user_id,enabled,secret_ciphertext,last_totp_counter,created_at,updated_at) VALUES('viewer-fixture',1,'v1:fixture-editor-secret',-1,1,1)", "--config=" + config]);
+  run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_users SET role_id='editor' WHERE user_id='viewer-fixture'", "--config=" + config]);
+  run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_user_mfa SET enabled=0,secret_ciphertext=NULL WHERE user_id='viewer-fixture'", "--config=" + config], false);
+  run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_users SET role_id='viewer' WHERE user_id='viewer-fixture'", "--config=" + config]);
+  run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_user_mfa SET enabled=0,secret_ciphertext=NULL WHERE user_id='viewer-fixture'", "--config=" + config]);
   run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_users SET role_id='owner' WHERE user_id='viewer-fixture'", "--config=" + config], false);
   run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_users SET username='attacker' WHERE user_id='owner'", "--config=" + config], false);
   run(["d1", "execute", dbName, "--local", "--command=DELETE FROM admin_users WHERE user_id='owner'", "--config=" + config], false);
