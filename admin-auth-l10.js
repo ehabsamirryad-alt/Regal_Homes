@@ -106,7 +106,8 @@ export async function handleL10Auth(request, env, route) {
         await audit(env.DB, user.user_id, "mfa_challenge", "challenge", "password_accepted", now);
         return json({ ok: true, mfaRequired: true }, 200, { "set-cookie": [cookieHeader("rh_user_mfa_challenge", challenge, 300), clearCookie("rh_session"), clearCookie("rh_mfa_challenge")] });
       }
-      const cookies = await createBoundSession(request, env, user.user_id, false, now, user.password_hash);\n      if (!cookies) return json({ error: "تغيرت حالة الحساب أثناء تسجيل الدخول. أعد المحاولة." }, 409);
+      const cookies = await createBoundSession(request, env, user.user_id, false, now, user.password_hash);
+      if (!cookies) return json({ error: "تغيرت حالة الحساب أثناء تسجيل الدخول. أعد المحاولة." }, 409);
       await audit(env.DB, user.user_id, "login", "success", "password_only", now);
       return json({ ok: true, mfaRequired: false, forcePasswordChange: Number(user.force_password_change) === 1 }, 200, { "set-cookie": [...cookies, clearCookie("rh_mfa_challenge")] });
     } catch (error) {
@@ -124,7 +125,9 @@ export async function handleL10Auth(request, env, route) {
       const row = await env.DB.prepare("SELECT token_hash,user_id,expires_at,attempts,ip FROM admin_user_mfa_challenges WHERE token_hash=? AND consumed_at IS NULL").bind(challengeHash).first();
       if (!row || Number(row.expires_at) <= now || row.ip !== ip || Number(row.attempts) >= 5) return json({ error: "انتهت صلاحية التحقق أو تجاوزت المحاولات." }, 401, { "set-cookie": clearCookie("rh_user_mfa_challenge") });
       const b = await body(request), code = String(b.code || "").trim();
-      const mfa = await env.DB.prepare("SELECT enabled,secret_ciphertext,last_totp_counter FROM admin_user_mfa WHERE user_id=?").bind(row.user_id).first();\n      const activeUser = await env.DB.prepare("SELECT u.enabled,c.password_hash FROM admin_users u JOIN admin_user_credentials c ON c.user_id=u.user_id WHERE u.user_id=?").bind(row.user_id).first();\n      if (!activeUser || Number(activeUser.enabled) !== 1) return json({ error: "الحساب غير متاح." }, 403, { "set-cookie": clearCookie("rh_user_mfa_challenge") });
+      const mfa = await env.DB.prepare("SELECT enabled,secret_ciphertext,last_totp_counter FROM admin_user_mfa WHERE user_id=?").bind(row.user_id).first();
+      const activeUser = await env.DB.prepare("SELECT u.enabled,c.password_hash FROM admin_users u JOIN admin_user_credentials c ON c.user_id=u.user_id WHERE u.user_id=?").bind(row.user_id).first();
+      if (!activeUser || Number(activeUser.enabled) !== 1) return json({ error: "الحساب غير متاح." }, 403, { "set-cookie": clearCookie("rh_user_mfa_challenge") });
       if (!mfa || Number(mfa.enabled) !== 1 || !mfa.secret_ciphertext) return json({ error: "إعداد MFA غير مكتمل." }, 503);
       let verified = false, usedRecovery = false;
       if (/^\d{6}$/.test(code)) {
@@ -172,7 +175,8 @@ export async function handleL10Auth(request, env, route) {
       const replacement = await createPasswordHash(b.newPassword, token());
       await env.DB.batch([
         env.DB.prepare("UPDATE admin_user_credentials SET password_hash=?,password_changed_at=?,force_password_change=0 WHERE user_id=?").bind(replacement, Date.now(), current.user_id),
-        env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL").bind(Date.now(), current.user_id),\n        env.DB.prepare("DELETE FROM admin_user_mfa_challenges WHERE user_id=?").bind(current.user_id)
+        env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL").bind(Date.now(), current.user_id),
+        env.DB.prepare("DELETE FROM admin_user_mfa_challenges WHERE user_id=?").bind(current.user_id)
       ]);
       return json({ ok: true, reLoginRequired: true }, 200, { "set-cookie": [clearCookie("rh_session"), clearCookie("rh_user_mfa_challenge")] });
     } catch { return json({ error: "تعذر تغيير كلمة المرور." }, 503); }
