@@ -92,9 +92,27 @@ const adminAccess = await call("/api/admin/security");
 assert(adminAccess.response.status === 200, "authenticated MFA session reaches admin security endpoint");
 const status = await call("/api/admin/mfa/status");
 assert(status.response.status === 200 && status.data.enabled === true, "MFA status confirms enabled for synthetic admin");
+
+const invalidListing = await call("/api/admin/listings", { method: "POST", body: { title: "x".repeat(161), location: "L8 isolated lab", status: "draft" } });
+assert(invalidListing.response.status === 400, "admin listing validation rejects overlong title");
+const createdListing = await call("/api/admin/listings", { method: "POST", body: { title: "L8 Synthetic Test Listing", location: "L8 isolated lab", status: "draft", deal_type: "بيع", property_type: "شقة", price: 12345, area: 100 } });
+const syntheticListingId = createdListing.data.id;
+assert(createdListing.response.status === 200 && typeof syntheticListingId === "string", "synthetic admin can create a draft listing");
+const listingsAfterCreate = await call("/api/admin/listings?limit=50");
+assert(listingsAfterCreate.response.status === 200 && listingsAfterCreate.data.items.some(x => x.id === syntheticListingId), "created listing appears in admin list");
+const updateListing = await call("/api/admin/listings/" + syntheticListingId, { method: "PATCH", body: { title: "L8 Synthetic Listing Updated", status: "draft" } });
+assert(updateListing.response.status === 200 && updateListing.data.ok === true, "synthetic admin can update its test listing");
+const listingsAfterUpdate = await call("/api/admin/listings?limit=50");
+assert(listingsAfterUpdate.data.items.some(x => x.id === syntheticListingId && x.title === "L8 Synthetic Listing Updated"), "updated listing value is persisted");
+const deleteListing = await call("/api/admin/listings/" + syntheticListingId, { method: "DELETE", body: {} });
+assert(deleteListing.response.status === 200 && deleteListing.data.ok === true, "synthetic admin can delete its test listing");
+const listingsAfterDelete = await call("/api/admin/listings?limit=50");
+assert(!listingsAfterDelete.data.items.some(x => x.id === syntheticListingId), "deleted synthetic listing is absent from admin list");
 await call("/api/admin/logout", { method: "POST", body: {} });
 const afterLogout = await call("/api/admin/security");
 assert(afterLogout.response.status === 401, "logout revokes the synthetic admin session");
+const anonymousCreate = await call("/api/admin/listings", { method: "POST", body: { title: "Unauthorized synthetic listing", location: "L8 isolated lab", status: "draft" }, cookies: false });
+assert(anonymousCreate.response.status === 401, "anonymous admin listing creation is rejected");
 
 await startLogin();
 const replayedTotp = await verify(code);
