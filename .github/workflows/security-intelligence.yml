@@ -11,6 +11,10 @@ on:
       - "*.js"
       - "*.mjs"
       - "tests/**"
+      - "database/**"
+      - "wrangler.toml"
+      - "SECURITY-LAB.md"
+      - "SECURITY.md"
       - ".github/workflows/**"
       - ".github/dependabot.yml"
 
@@ -43,6 +47,9 @@ jobs:
           node --check worker.js
           node --check tests/security-lab-l8.mjs
           node --check tests/seed-security-lab-admin.mjs
+          node --check tests/seed-security-lab-rbac.mjs
+          node --check tests/css-browser-simulation.mjs
+          node --check tests/security-static.mjs
           node --check tests/security-workflow-guard.mjs
           node tests/security-workflow-guard.mjs
       - name: Install current Semgrep rules engine
