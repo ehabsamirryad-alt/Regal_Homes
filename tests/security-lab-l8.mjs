@@ -162,12 +162,12 @@ assert(duplicateEnroll.response.status === 409, "already-enabled MFA cannot be e
 
 const wrongDisablePassword = await call("/api/admin/mfa/disable", { method: "POST", body: { password: "wrong synthetic password", code: enrollmentCode } });
 assert(wrongDisablePassword.response.status === 401, "MFA disable rejects an incorrect current admin password");
+const disableCounter = Math.floor(Date.now() / 30000);
 const disableAcceptedCodes = new Set(await Promise.all([disableCounter - 1, disableCounter, disableCounter + 1].map(counter => totpAt(decodeBase32(enrollmentSecret), counter))));
 let invalidDisableCode = "000000";
 while (disableAcceptedCodes.has(invalidDisableCode)) invalidDisableCode = String((Number(invalidDisableCode) + 1) % 1000000).padStart(6, "0");
 const wrongDisableCode = await call("/api/admin/mfa/disable", { method: "POST", body: { password: credentials.password, code: invalidDisableCode } });
 assert(wrongDisableCode.response.status === 401, "MFA disable rejects an invalid or unverified current TOTP");
-const disableCounter = Math.floor(Date.now() / 30000);
 const disableCode = await totpAt(decodeBase32(enrollmentSecret), disableCounter);
 const disableMfa = await call("/api/admin/mfa/disable", { method: "POST", body: { password: credentials.password, code: disableCode } });
 assert(disableMfa.response.status === 200 && disableMfa.data.enabled === false, "MFA disable requires password plus current TOTP and succeeds only in the synthetic lab");
