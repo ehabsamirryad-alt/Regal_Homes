@@ -53,24 +53,28 @@ jobs:
           echo "AES-256-GCM encryption, authentication, and byte-for-byte round-trip verification passed."
           rm -f /tmp/regal-homes-d1.sql /tmp/regal-homes-d1-roundtrip.sql
           echo "BACKUP_FILE=/tmp/backup-output/regal-homes-d1-$stamp.sql.enc" >> "$GITHUB_ENV"
-      - name: Store ciphertext on a dedicated private backup branch
+      - name: Store ciphertext in the existing private repository
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p /tmp/previous-backups
           if git ls-remote --exit-code --heads origin d1-backups >/dev/null 2>&1; then
             git fetch origin d1-backups
-            git checkout -B d1-backups origin/d1-backups
-          else
-            git checkout --orphan d1-backups
-            git rm -rf . >/dev/null 2>&1 || true
+            git archive origin/d1-backups backups/d1 | tar -x -C /tmp/previous-backups
           fi
+          git checkout --orphan backup-snapshot
+          git rm -rf . >/dev/null 2>&1 || true
           mkdir -p backups/d1
+          if [ -d /tmp/previous-backups/backups/d1 ]; then
+            cp /tmp/previous-backups/backups/d1/*.sql.enc backups/d1/ 2>/dev/null || true
+          fi
           cp "$BACKUP_FILE" backups/d1/
-          find backups/d1 -maxdepth 1 -type f -name '*.sql.enc' -printf '%f\n' | sort -r | tail -n +31 | while read -r old; do
+          find backups/d1 -maxdepth 1 -type f -name '*.sql.enc' -printf '%f\\n' | sort -r | tail -n +31 | while read -r old; do
             [ -n "$old" ] && rm -f "backups/d1/$old"
           done
+          test "$(find backups/d1 -maxdepth 1 -type f -name '*.sql.enc' | wc -l)" -ge 1
           git add backups/d1
-          git commit -m "backup(d1): encrypted production snapshot"
-          git push origin d1-backups
-          echo "Encrypted backup committed to private branch d1-backups."
+          git commit -m "backup(d1): encrypted snapshot set (last 30)"
+          git push --force origin HEAD:d1-backups
+          echo "Encrypted backups stored in the same private repository; only the latest 30 snapshots remain referenced."
