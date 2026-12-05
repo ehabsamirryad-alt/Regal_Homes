@@ -43,6 +43,22 @@ test("translates English property copy into Arabic using Cloudflare AI",async()=
   assert.equal(calls,1);
 });
 
+test("preserves Madinaty as a proper place name when translating Arabic to English",async()=>{
+  const env={AI:{run:async(model,input)=>{
+    assert.match(input.text,/ZXQREGALPLACEZEROQXZ/);
+    return {translated_text:"Luxury apartment for sale in ZXQREGALPLACEZEROQXZ."};
+  }}};
+  assert.equal(await translateText("شقة فاخرة للبيع في مدينتي.","en",env),"Luxury apartment for sale in Madinaty.");
+});
+
+test("preserves New Cairo as a proper place name when translating English to Arabic",async()=>{
+  const env={AI:{run:async(model,input)=>{
+    assert.match(input.text,/ZXQREGALPLACEONEQXZ/);
+    return {translated_text:"شقة للبيع في ZXQREGALPLACEONEQXZ."};
+  }}};
+  assert.equal(await translateText("Apartment for sale in New Cairo.","ar",env),"شقة للبيع في القاهرة الجديدة.");
+});
+
 test("does not call AI when text is already in the requested language",async()=>{
   let called=false;
   const result=await translateText("Apartment for sale","en",{AI:{run:async()=>{called=true;throw new Error("unexpected");}}});
