@@ -119,6 +119,9 @@ jobs:
         run: node tests/rbac-session-lifecycle.mjs
       - name: L10 independent identities, MFA and account-isolation lifecycle
         run: node tests/l10-auth-lifecycle.mjs
+      - name: Print disposable Worker diagnostics on lab failure
+        if: failure()
+        run: tail -n 160 /tmp/regal-rbac-lab-worker.log || true
       - name: Upload sanitized RBAC lifecycle report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
