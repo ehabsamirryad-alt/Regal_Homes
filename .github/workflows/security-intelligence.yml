@@ -167,6 +167,7 @@ jobs:
           path: |
             /tmp/regal-semgrep.json
             /tmp/regal-zizmor.json
+            /tmp/regal-gitleaks.json
           if-no-files-found: ignore
           retention-days: 30
       - name: Audit summary
@@ -177,6 +178,7 @@ jobs:
             echo "## REGAL HOMES source and workflow audit"
             echo "- Semgrep: current community rule registry (refreshed at run time)"
             echo "- zizmor: GitHub Actions workflow security review"
+            echo "- Gitleaks: full Git history secret scan with redacted evidence"
             echo "- Findings are evidence for review, not proof of exploitability"
             echo "- This job is read-only; it cannot edit or deploy production"
           } >> "$GITHUB_STEP_SUMMARY"
