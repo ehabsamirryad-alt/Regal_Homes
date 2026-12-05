@@ -1,4 +1,5 @@
-import { createPasswordHash, verifyPasswordHash } from "./passwords.js";\nimport { handleL10Auth, resolveL10Session } from "./admin-auth-l10.js";
+import { createPasswordHash, verifyPasswordHash } from "./passwords.js";
+import { handleL10Auth, resolveL10Session } from "./admin-auth-l10.js";
 import { createTotpSecret, totpUri, verifyTotp, encryptTotpSecret, decryptTotpSecret, createRecoveryCodes, hashRecoveryCode } from "./mfa.js";
 import siteStyles from "./styles.js";
 import { translateListing } from "./translations.mjs";
