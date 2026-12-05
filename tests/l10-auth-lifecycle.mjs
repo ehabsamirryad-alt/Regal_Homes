@@ -41,7 +41,7 @@ async function call(path, { method = "GET", data, cookies = jar(), expected } = 
 function localD1Query(sql) {
   const result = spawnSync("npx", ["--yes", "wrangler@4.171.0", "d1", "execute", "regal-homes-security-lab", "--local", "--command=" + sql, "--config=wrangler.security-lab.toml"], { encoding: "utf8", timeout: 60000 });
   assert.equal(result.status, 0, "local D1 verification query failed: " + String(result.stderr || result.stdout).slice(-1000));
-  const start = String(result.stdout).lastIndexOf("\\n[");
+  const start = String(result.stdout).lastIndexOf("\n[");
   const parsed = JSON.parse(start >= 0 ? result.stdout.slice(start + 1).trim() : result.stdout.trim());
   assert.ok(parsed[0]?.success, "local D1 verification query did not succeed");
   return parsed[0].results || [];
