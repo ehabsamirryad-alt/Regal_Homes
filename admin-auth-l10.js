@@ -215,20 +215,26 @@ export async function handleL10Auth(request, env, route) {
     try {
       const targetId = userMatch[1], b = await body(request), target = await getUser(env.DB, targetId);
       if (!target || target.user_id === "owner") return json({ error: "الحساب غير موجود أو حساب المالك المحمي." }, 404);
-      const updates = [], values = [];
-      if (b.enabled === false) {
-        updates.push("UPDATE admin_users SET enabled=0,updated_at=? WHERE user_id=? AND enabled=1"); values.push(Date.now(), targetId);
-        updates.push("UPDATE admin_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL"); values.push(Date.now(), targetId);
-        await env.DB.batch(updates.map((sql, i) => env.DB.prepare(sql).bind(...(i === 0 ? values.slice(0,2) : values.slice(2,4)))));
-        await audit(env.DB, targetId, "user_disabled", "success", "owner_action");
-        return json({ ok: true, disabled: true, sessionsRevoked: true });
+      if (b.enabled !== undefined) {
+        if (typeof b.enabled !== "boolean") return json({ error: "قيمة حالة الحساب غير صالحة." }, 400);
+        await env.DB.batch([
+          env.DB.prepare("UPDATE admin_users SET enabled=?,updated_at=? WHERE user_id=? AND enabled<>?").bind(b.enabled ? 1 : 0, Date.now(), targetId, b.enabled ? 1 : 0),
+          env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL").bind(Date.now(), targetId),
+          env.DB.prepare("DELETE FROM admin_user_mfa_challenges WHERE user_id=?").bind(targetId)
+        ]);
+        await audit(env.DB, targetId, b.enabled ? "user_enabled" : "user_disabled", "success", "owner_action");
+        return json({ ok: true, enabled: b.enabled, sessionsRevoked: true });
       }
+      if (b.resetMfa === true && b.roleId !== undefined) return json({ error: "نفّذ إعادة ضبط MFA وتغيير الدور في عمليتين منفصلتين." }, 400);
       if (b.roleId !== undefined) {
         if (!["viewer", "editor", "admin"].includes(b.roleId)) return json({ error: "الدور غير مسموح." }, 400);
         if (["admin", "editor"].includes(b.roleId) && Number(target.mfa_enabled) !== 1) return json({ error: "فعّل الحساب MFA أولاً قبل منحه صلاحيات إدارية أو تحريرية." }, 409);
-        const result = await env.DB.prepare("UPDATE admin_users SET role_id=?,updated_at=? WHERE user_id=? AND user_id<>'owner'").bind(b.roleId, Date.now(), targetId).run();
-        if (Number(result.meta?.changes || 0) !== 1) return json({ error: "لم يتم تحديث الدور." }, 409);
-        await env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL").bind(Date.now(), targetId).run();
+        await env.DB.batch([
+          env.DB.prepare("UPDATE admin_users SET role_id=?,updated_at=? WHERE user_id=? AND user_id<>'owner'").bind(b.roleId, Date.now(), targetId),
+          env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL").bind(Date.now(), targetId),
+          env.DB.prepare("DELETE FROM admin_user_mfa_challenges WHERE user_id=?").bind(targetId)
+        ]);
+        await audit(env.DB, targetId, "role_changed", "success", "owner_action");
       }
       if (b.resetMfa === true) {
         await env.DB.batch([
@@ -236,6 +242,7 @@ export async function handleL10Auth(request, env, route) {
           env.DB.prepare("UPDATE admin_user_mfa SET enabled=0,secret_ciphertext=NULL,last_totp_counter=-1,updated_at=? WHERE user_id=?").bind(Date.now(), targetId),
           env.DB.prepare("DELETE FROM admin_user_mfa_recovery_codes WHERE user_id=?").bind(targetId),
           env.DB.prepare("DELETE FROM admin_user_mfa_enrollments WHERE user_id=?").bind(targetId),
+          env.DB.prepare("DELETE FROM admin_user_mfa_challenges WHERE user_id=?").bind(targetId),
           env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL").bind(Date.now(), targetId)
         ]);
         await audit(env.DB, targetId, "mfa_reset", "success", "owner_action");
@@ -245,7 +252,8 @@ export async function handleL10Auth(request, env, route) {
         const replacement = await createPasswordHash(b.newPassword, token());
         await env.DB.batch([
           env.DB.prepare("UPDATE admin_user_credentials SET password_hash=?,password_changed_at=?,force_password_change=1 WHERE user_id=?").bind(replacement, Date.now(), targetId),
-          env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL").bind(Date.now(), targetId)
+          env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL").bind(Date.now(), targetId),
+          env.DB.prepare("DELETE FROM admin_user_mfa_challenges WHERE user_id=?").bind(targetId)
         ]);
         await audit(env.DB, targetId, "password_reset", "success", "owner_action");
       }
@@ -261,7 +269,7 @@ export async function handleL10Auth(request, env, route) {
       if (!credential || !(await verifyPasswordHash(credential.password_hash, String(b.password || ""))).valid) return json({ error: "أعد إدخال كلمة المرور الحالية." }, 401);
       const secret = createTotpSecret(), cipher = await encryptTotpSecret(secret.base32, env.MFA_ENCRYPTION_KEY), now = Date.now();
       await env.DB.prepare("INSERT INTO admin_user_mfa_enrollments(user_id,secret_ciphertext,created_at,expires_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET secret_ciphertext=excluded.secret_ciphertext,created_at=excluded.created_at,expires_at=excluded.expires_at").bind(current.user_id, cipher, now, now + 600000).run();
-      return json({ ok: true, secret: secret.base32, otpauth: totpUri(secret.base32, current.username), expiresAt: now + 600000 });
+      return json({ ok: true, secret: secret.base32, uri: totpUri(secret.base32, current.username), otpauth: totpUri(secret.base32, current.username), expiresAt: now + 600000 });
     } catch { return json({ error: "تعذر بدء إعداد MFA." }, 503); }
   }
   if (path === "/api/admin/mfa/enroll/confirm" && method === "POST") {
