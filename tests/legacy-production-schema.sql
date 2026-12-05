@@ -27,6 +27,19 @@ CREATE TABLE admin_mfa_recovery_codes (
 INSERT INTO admin_mfa_recovery_codes(code_hash,created_at,used_at)
 VALUES('cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',1700000000000,NULL),
       ('dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',1700000000000,1700000000001);
+CREATE TABLE admin_mfa_challenges (
+  token_hash TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  ip TEXT NOT NULL
+);
+CREATE TABLE admin_mfa_enrollments (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  secret_ciphertext TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
 CREATE TABLE trusted_devices (
   id TEXT PRIMARY KEY,
   token_hash TEXT NOT NULL UNIQUE,
