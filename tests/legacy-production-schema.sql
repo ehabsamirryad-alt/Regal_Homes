@@ -1,5 +1,4 @@
 -- Synthetic copy of the live production-era schema shape. No live rows or secrets.
-PRAGMA foreign_keys=ON;
 CREATE TABLE admin_config (id INTEGER PRIMARY KEY CHECK(id=1), password_hash TEXT NOT NULL);
 INSERT INTO admin_config(id,password_hash) VALUES(1,'pbkdf2-sha256$100000$legacy-fixture-salt$legacy-fixture-hash');
 CREATE TABLE admin_sessions (
