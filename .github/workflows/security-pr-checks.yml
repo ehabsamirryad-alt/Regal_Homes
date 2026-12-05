@@ -58,3 +58,53 @@ jobs:
           set -euo pipefail
           python -m pip install --disable-pip-version-check zizmor
           zizmor --no-exit-codes .github/workflows
+
+  rbac-isolated-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      BASE_URL: http://127.0.0.1:8787
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22.12.0"
+      - name: Create disposable local D1 schema and synthetic administrator
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/schema.sql --config=wrangler.security-lab.toml
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=tests/rbac-lab-fixture.sql --config=wrangler.security-lab.toml
+          node tests/seed-security-lab-admin.mjs
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=/dev/shm/regal-l8-seed.sql --config=wrangler.security-lab.toml
+          rm -f /dev/shm/regal-l8-seed.sql
+      - name: Start loopback-only Worker with ephemeral MFA key
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          LAB_MFA_KEY="$(node -e 'const c=require("fs").readFileSync("/dev/shm/regal-l8-credentials.json","utf8");process.stdout.write(JSON.parse(c).rootKey)')"
+          npx --yes wrangler@4.171.0 dev --local --ip 127.0.0.1 --port 8787 --var "MFA_ENCRYPTION_KEY:$LAB_MFA_KEY" --config=wrangler.security-lab.toml > /tmp/regal-rbac-lab-worker.log 2>&1 &
+          echo $! > /tmp/regal-rbac-lab-worker.pid
+          worker_pid="$(cat /tmp/regal-rbac-lab-worker.pid)"
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$worker_pid" 2>/dev/null; then cat /tmp/regal-rbac-lab-worker.log; exit 1; fi
+            if curl --connect-timeout 1 --max-time 2 --silent --fail http://127.0.0.1:8787/health >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/regal-rbac-lab-worker.log
+          exit 1
+      - name: Run RBAC and session revocation integration suite
+        run: node tests/rbac-session-lifecycle.mjs
+      - name: Stop local Worker and remove synthetic secrets
+        if: always()
+        shell: bash
+        run: |
+          if [ -f /tmp/regal-rbac-lab-worker.pid ]; then kill "$(cat /tmp/regal-rbac-lab-worker.pid)" 2>/dev/null || true; fi
+          rm -f /dev/shm/regal-l8-credentials.json /dev/shm/regal-l8-seed.sql
