@@ -89,3 +89,72 @@ INSERT INTO admin_permissions(permission_id,description) VALUES
  ('sentinel.read','Read REGAL SENTINEL security and quality findings.');
 INSERT INTO admin_role_permissions(role_id,permission_id,allowed) VALUES
  ('owner','sentinel.read',1),('admin','sentinel.read',1);
+
+-- REGAL SENTINEL L10: independent administrator credentials and MFA.
+CREATE TABLE admin_user_credentials (
+ user_id TEXT PRIMARY KEY REFERENCES admin_users(user_id) ON DELETE RESTRICT,
+ password_hash TEXT NOT NULL,
+ password_changed_at INTEGER NOT NULL,
+ force_password_change INTEGER NOT NULL DEFAULT 0 CHECK(force_password_change IN (0,1))
+);
+CREATE TABLE admin_user_mfa (
+ user_id TEXT PRIMARY KEY REFERENCES admin_users(user_id) ON DELETE RESTRICT,
+ enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
+ secret_ciphertext TEXT,
+ last_totp_counter INTEGER NOT NULL DEFAULT -1,
+ created_at INTEGER NOT NULL,
+ updated_at INTEGER NOT NULL,
+ CHECK((enabled=0) OR (secret_ciphertext IS NOT NULL))
+);
+CREATE TABLE admin_user_mfa_recovery_codes (
+ user_id TEXT NOT NULL REFERENCES admin_users(user_id) ON DELETE RESTRICT,
+ code_hash TEXT NOT NULL,
+ created_at INTEGER NOT NULL,
+ used_at INTEGER,
+ PRIMARY KEY(user_id,code_hash)
+);
+CREATE INDEX idx_admin_user_mfa_recovery_unused ON admin_user_mfa_recovery_codes(user_id,used_at);
+CREATE TABLE admin_user_mfa_challenges (
+ token_hash TEXT PRIMARY KEY,
+ user_id TEXT NOT NULL REFERENCES admin_users(user_id) ON DELETE RESTRICT,
+ created_at INTEGER NOT NULL,
+ expires_at INTEGER NOT NULL,
+ attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts BETWEEN 0 AND 5),
+ ip TEXT NOT NULL,
+ consumed_at INTEGER
+);
+CREATE INDEX idx_admin_user_mfa_challenges_user ON admin_user_mfa_challenges(user_id,expires_at);
+CREATE TABLE admin_user_mfa_enrollments (
+ user_id TEXT PRIMARY KEY REFERENCES admin_users(user_id) ON DELETE RESTRICT,
+ secret_ciphertext TEXT NOT NULL,
+ created_at INTEGER NOT NULL,
+ expires_at INTEGER NOT NULL
+);
+CREATE TABLE admin_user_auth_events (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ user_id TEXT REFERENCES admin_users(user_id) ON DELETE SET NULL,
+ event_type TEXT NOT NULL,
+ result TEXT NOT NULL CHECK(result IN ('success','denied','challenge','revoked')),
+ detail_code TEXT NOT NULL DEFAULT '',
+ created_at INTEGER NOT NULL
+);
+CREATE INDEX idx_admin_user_auth_events_user_time ON admin_user_auth_events(user_id,created_at DESC);
+CREATE UNIQUE INDEX idx_admin_users_username_nocase ON admin_users(lower(username));
+CREATE TRIGGER admin_config_create_owner_credential
+AFTER INSERT ON admin_config
+BEGIN
+ INSERT OR IGNORE INTO admin_user_credentials(user_id,password_hash,password_changed_at,force_password_change)
+ SELECT 'owner',NEW.password_hash,unixepoch()*1000,0
+ WHERE EXISTS(SELECT 1 FROM admin_users WHERE user_id='owner' AND enabled=1 AND role_id='owner');
+END;
+CREATE TRIGGER admin_users_protect_last_owner_update
+BEFORE UPDATE OF role_id,enabled ON admin_users
+WHEN OLD.enabled=1 AND OLD.role_id='owner'
+ AND (NEW.enabled<>1 OR NEW.role_id<>'owner')
+ AND NOT EXISTS (SELECT 1 FROM admin_users u WHERE u.user_id<>OLD.user_id AND u.enabled=1 AND u.role_id='owner')
+BEGIN SELECT RAISE(ABORT,'cannot demote or disable the last enabled owner'); END;
+CREATE TRIGGER admin_users_protect_owner_delete
+BEFORE DELETE ON admin_users
+WHEN OLD.enabled=1 AND OLD.role_id='owner'
+ AND NOT EXISTS (SELECT 1 FROM admin_users u WHERE u.user_id<>OLD.user_id AND u.enabled=1 AND u.role_id='owner')
+BEGIN SELECT RAISE(ABORT,'cannot delete the last enabled owner'); END;
