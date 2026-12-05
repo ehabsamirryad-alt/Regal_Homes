@@ -108,3 +108,12 @@ test("Emergency code rollback invalidates every session and trusted device witho
   assert.match(rollback, /DELETE FROM admin_user_mfa_enrollments/);
   assert.doesNotMatch(rollback, /DROP TABLE|DROP COLUMN|DELETE FROM admin_user_credentials|DELETE FROM admin_user_mfa\b/);
 });
+
+
+test("D1 itself blocks privileged roles without MFA and blocks privileged MFA removal", () => {
+  assert.match(migration, /admin_users_require_mfa_for_privileged_role/);
+  assert.match(migration, /MFA must be enabled before assigning a privileged role/);
+  assert.match(migration, /admin_user_mfa_prevent_privileged_disable/);
+  assert.match(migration, /privileged users must be demoted before MFA is disabled/);
+  assert.match(migration, /admin_user_mfa_prevent_privileged_delete/);
+});
