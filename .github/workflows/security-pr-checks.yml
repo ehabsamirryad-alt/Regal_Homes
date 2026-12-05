@@ -2,7 +2,7 @@ name: REGAL HOMES security pull-request checks
 
 on:
   push:
-    branches: ["security/l10-owner-immutability", "security/l10-independent-auth"]
+    branches: ["security/l10-owner-immutability", "security/l10-independent-auth", "security/l10-auth-hardening"]
   pull_request:
     paths:
       - "worker.js"
@@ -45,6 +45,7 @@ jobs:
           node --check admin-auth-l10.js
           node --check tests/l10-auth-static.test.mjs
           node --check tests/l10-auth-lifecycle.mjs
+          node --check tests/d1-backup-restore-local.mjs
           node --check tests/admin-ui-script.test.mjs
           node --test tests/admin-ui-script.test.mjs
           node --test tests/l10-auth-static.test.mjs
@@ -119,6 +120,8 @@ jobs:
         run: node tests/rbac-session-lifecycle.mjs
       - name: L10 independent identities, MFA and account-isolation lifecycle
         run: node tests/l10-auth-lifecycle.mjs
+      - name: Encrypted local D1 backup and isolated restore drill
+        run: node tests/d1-backup-restore-local.mjs
       - name: Print disposable Worker diagnostics on lab failure
         if: failure()
         run: tail -n 160 /tmp/regal-rbac-lab-worker.log || true
