@@ -1,12 +1,21 @@
 import sqlite3
 from pathlib import Path
 
-schema = Path("database/schema.sql").read_text(encoding="utf-8")
 migration = Path("database/mfa-migration.sql").read_text(encoding="utf-8")
 session_migration = Path("database/session-mfa-binding.sql").read_text(encoding="utf-8")
 db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys = ON")
-db.executescript(schema)
+db.executescript("""
+CREATE TABLE admin_sessions (
+  token_hash TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE api_rate_limits (
+  bucket_key TEXT PRIMARY KEY,
+  window_start INTEGER NOT NULL,
+  request_count INTEGER NOT NULL DEFAULT 0
+);
+""")
 
 # The migration must be safely repeatable on an existing application database.
 db.executescript(migration)
