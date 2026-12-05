@@ -101,7 +101,7 @@ pass("new account must change temporary password; prior session is revoked");
 await call("/api/admin/login", { method: "POST", cookies: user, data: { username: "lab.viewer", password: "Strong-Viewer-456!" }, expected: 200 });
 const enroll = await call("/api/admin/mfa/enroll/start", { method: "POST", cookies: user, data: { password: "Strong-Viewer-456!" }, expected: 200 });
 userSecret = enroll.data.secret;
-const recoveryCodes = (await call("/api/admin/mfa/enroll/confirm", { method: "POST", cookies: user, data: { code: totp(userSecret, Math.floor(Date.now() / 30000) + 1) }, expected: 200 })).data.recoveryCodes;
+const recoveryCodes = (await call("/api/admin/mfa/enroll/confirm", { method: "POST", cookies: user, data: { code: totp(userSecret, Math.floor(Date.now() / 30000)) }, expected: 200 })).data.recoveryCodes;
 assert.equal(recoveryCodes.length, 10);
 assert.equal((await call("/api/admin/rbac/me", { cookies: user })).status, 401);
 pass("independent AES-GCM TOTP enrollment creates ten one-time recovery codes and revokes pre-MFA sessions");
