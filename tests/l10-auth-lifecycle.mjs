@@ -106,6 +106,17 @@ await call("/api/admin/users/" + userId, { method: "PATCH", cookies: owner, data
 assert.equal((await call("/api/admin/rbac/me", { cookies: user })).status, 401, "role change must revoke all old sessions");
 while (Math.floor(Date.now() / 30000) <= userLogin.counter) await new Promise(resolve => setTimeout(resolve, 250));
 const editorLogin = await login("lab.viewer", "Strong-Viewer-456!", user);
+localD1Execute("DELETE FROM api_rate_limits WHERE bucket_key LIKE 'l10-%'");
+const ownerBoundJar = jar();
+const ownerBoundLogin = await call("/api/admin/login", { method: "POST", cookies: ownerBoundJar, data: { username: "owner", password: seed.password }, expected: 200 });
+assert.equal(ownerBoundLogin.data.mfaRequired, true);
+const wrongAccountCounter = Math.floor(Date.now() / 30000);
+const ownerAcceptedCodes = new Set([totp(ownerSecret, wrongAccountCounter - 1), totp(ownerSecret, wrongAccountCounter), totp(ownerSecret, wrongAccountCounter + 1)]);
+const validViewerCode = [wrongAccountCounter - 1, wrongAccountCounter, wrongAccountCounter + 1].map(counter => totp(userSecret, counter)).find(code => !ownerAcceptedCodes.has(code));
+assert.ok(validViewerCode, "could not construct a viewer-specific TOTP code for the cross-account challenge test");
+const wrongAccountMfa = await call("/api/admin/mfa/verify", { method: "POST", cookies: ownerBoundJar, data: { code: validViewerCode } });
+assert.equal(wrongAccountMfa.status, 401, "a valid code from a different user must not satisfy the Owner challenge");
+pass("MFA challenge is cryptographically and relationally bound to its own user; another user's valid TOTP is rejected");
 const editorIdentity = await call("/api/admin/rbac/me", { cookies: user, expected: 200 });
 assert.equal(editorIdentity.data.user.roleId, "editor");
 assert.ok(editorIdentity.data.permissions.includes("listings.update"));
