@@ -153,7 +153,8 @@ export async function handleL10Auth(request, env, route) {
       }
       const consumed = await env.DB.prepare("UPDATE admin_user_mfa_challenges SET consumed_at=? WHERE token_hash=? AND consumed_at IS NULL AND expires_at>? AND attempts<5").bind(now, challengeHash, now).run();
       if (Number(consumed.meta?.changes || 0) !== 1) return json({ error: "تم استهلاك طلب التحقق بالفعل." }, 409);
-      const cookies = await createBoundSession(request, env, row.user_id, true, now);
+      const cookies = await createBoundSession(request, env, row.user_id, true, now, activeUser.password_hash, challengeHash);
+      if (!cookies) return json({ error: "تعذر إنشاء الجلسة؛ ربما تغيرت حالة الحساب أو استُهلك طلب التحقق." }, 409, { "set-cookie": clearCookie("rh_user_mfa_challenge") });
       await audit(env.DB, row.user_id, "mfa_verify", "success", usedRecovery ? "recovery_code" : "totp", now);
       return json({ ok: true, mfaVerified: true, forcePasswordChange: Number(activeUser.force_password_change) === 1 }, 200, { "set-cookie": cookies });
     } catch (error) {
