@@ -59,7 +59,7 @@ try {
     cwd: root, env, encoding: "utf8", timeout: 30000
   });
   assert.notEqual(bad.status, 0, "tampered ciphertext unexpectedly decrypted");
-  await assert.rejects(access(rejected), "tampered backup must not create plaintext");
+  await assert.rejects(access(rejected));
 
   await writeFile(restoreConfig, [
     'name = "regal-homes-restore-lab"',
