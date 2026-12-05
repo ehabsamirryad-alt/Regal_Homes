@@ -29,7 +29,8 @@ assert.equal(login.data.mfaRequired, true, "MFA challenge remains mandatory");
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 let bits = 0, value = 0; const bytes = [];
 for (const char of credentials.totpSecret) { value = (value << 5) | alphabet.indexOf(char); bits += 5; if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 255); bits -= 8; } }
-const counter = Math.floor(Date.now() / 30000) - 1;
+// Generate the next TOTP counter: it remains inside the verifier's +/-1 window if the 30-second boundary passes during the HTTP round-trip.
+const counter = Math.floor(Date.now() / 30000) + 1;
 const code = await totpAt(new Uint8Array(bytes), counter);
 const verified = await call("/api/admin/mfa/verify", { method: "POST", body: { code } });
 assert.equal(verified.response.status, 200, "synthetic MFA completes owner login: " + JSON.stringify(verified.data));
