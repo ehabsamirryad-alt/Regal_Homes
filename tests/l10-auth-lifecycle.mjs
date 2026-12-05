@@ -97,12 +97,31 @@ assert.ok(editorIdentity.data.permissions.includes("listings.update"));
 assert.ok(!editorIdentity.data.permissions.includes("users.manage"));
 pass("MFA-enabled account can be promoted to Editor; role changes revoke sessions and permissions are refreshed from D1");
 
+const crossAccountRevoke = await call("/api/admin/sessions/revoke", { method: "POST", cookies: user, data: { sessionId: "synthetic-revoke-target" } });
+assert.equal(crossAccountRevoke.status, 404, "user cannot revoke another account's session by guessing its ID");
+const selfRoleChange = await call("/api/admin/users/" + userId, { method: "PATCH", cookies: user, data: { roleId: "admin" } });
+assert.equal(selfRoleChange.status, 403, "delegated user cannot promote itself");
+const csrf = await fetch(base + "/api/admin/users", { method: "POST", headers: { cookie: [...user].map(([k,v]) => k + "=" + v).join("; "), "content-type": "application/json" }, body: JSON.stringify({ username: "csrf.attack", displayName: "CSRF", password: "Csrf-Password-123!", roleId: "viewer" }) });
+assert.equal(csrf.status, 403, "cross-origin mutation without Origin is rejected");
+pass("horizontal session IDOR, self-promotion and missing-Origin CSRF attempts are rejected");
+
 const savedChallenge = editorLogin.challenge;
 const replayJar = new Map([["rh_user_mfa_challenge", savedChallenge]]);
 const replay = await call("/api/admin/mfa/verify", { method: "POST", cookies: replayJar, data: { code: editorLogin.code } });
 assert.equal(replay.status, 401);
 pass("consumed MFA challenge cannot be replayed");
 
+await call("/api/admin/logout", { method: "POST", cookies: user, data: {}, expected: 200 });
+const recoveryLogin = await call("/api/admin/login", { method: "POST", cookies: user, data: { username: "lab.viewer", password: "Strong-Viewer-456!" }, expected: 200 });
+assert.equal(recoveryLogin.data.mfaRequired, true);
+await call("/api/admin/mfa/verify", { method: "POST", cookies: user, data: { code: recoveryCodes[0] }, expected: 200 });
+await call("/api/admin/logout", { method: "POST", cookies: user, data: {}, expected: 200 });
+await call("/api/admin/login", { method: "POST", cookies: user, data: { username: "lab.viewer", password: "Strong-Viewer-456!" }, expected: 200 });
+const recoveryReplay = await call("/api/admin/mfa/verify", { method: "POST", cookies: user, data: { code: recoveryCodes[0] } });
+assert.equal(recoveryReplay.status, 401, "a consumed recovery code cannot be reused");
+pass("recovery codes are single-use and replay is rejected");
+
+await call("/api/admin/users/" + userId, { method: "PATCH", cookies: owner, data: { revokeSessions: true }, expected: 200 });
 await call("/api/admin/users/" + userId, { method: "PATCH", cookies: owner, data: { resetMfa: true }, expected: 200 });
 assert.equal((await call("/api/admin/rbac/me", { cookies: user })).status, 401);
 const afterReset = await call("/api/admin/users", { cookies: owner, expected: 200 });
