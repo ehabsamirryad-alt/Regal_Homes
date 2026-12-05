@@ -16,7 +16,7 @@ CREATE TABLE admin_mfa_enrollments (id INTEGER PRIMARY KEY CHECK(id=1), secret_c
 CREATE TABLE admin_mfa_recovery_codes (code_hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL, used_at INTEGER);
 INSERT INTO admin_mfa_recovery_codes(code_hash,created_at,used_at)
 VALUES('cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',1700000000000,NULL),
-      ('dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',1700000000,1700000000001);
+      ('dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',1700000000000,1700000000001);
 
 CREATE TABLE admin_sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, mfa_verified INTEGER NOT NULL DEFAULT 0 CHECK(mfa_verified IN (0,1)), device_token_hash TEXT);
 INSERT INTO admin_sessions(token_hash,expires_at,mfa_verified,device_token_hash)
