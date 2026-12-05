@@ -2,7 +2,6 @@ name: REGAL HOMES security pull-request checks
 
 on:
   pull_request:
-    branches: [main]
     paths:
       - "worker.js"
       - "database/**"
