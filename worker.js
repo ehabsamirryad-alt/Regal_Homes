@@ -19,14 +19,14 @@ async function securityScheduled(env){
    await env.DB.prepare("INSERT OR REPLACE INTO admin_settings(setting_key,setting_value) VALUES('security_maintenance_last_run',?)").bind(String(now)).run();
   }
   const cutoff=now-600000;
-  const patterns=await env.DB.prepare("SELECT ip,SUM(CASE WHEN event_type='unknown_route_probe' THEN 1 ELSE 0 END) AS probes,SUM(CASE WHEN event_type='login_failed' THEN 1 ELSE 0 END) AS failures FROM security_events WHERE created_at>? AND ip IS NOT NULL AND ip<>'' GROUP BY ip HAVING probes>=8 OR failures>=5").bind(cutoff).all();
+  const patterns=await env.DB.prepare("SELECT ip,SUM(CASE WHEN event_type='unknown_route_probe' THEN 2 WHEN event_type='login_failed' THEN 3 WHEN event_type IN ('unauthorized_admin_api','unauthorized_security_access') THEN 4 WHEN event_type='mfa_verification_failed' THEN 5 WHEN event_type='admin_write_rate_limited' THEN 5 ELSE 0 END) AS risk_score,SUM(CASE WHEN event_type='unknown_route_probe' THEN 1 ELSE 0 END) AS probes,SUM(CASE WHEN event_type='login_failed' THEN 1 ELSE 0 END) AS failures,COUNT(*) AS event_count FROM security_events WHERE created_at>? AND ip IS NOT NULL AND ip<>'' GROUP BY ip HAVING risk_score>=10").bind(cutoff).all();
   for(const item of patterns.results||[]){
    const key='rule_bot_alert_'+await crypto.subtle.digest("SHA-256",new TextEncoder().encode(item.ip)).then(b=>Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,"0")).join(""));
    const prior=await env.DB.prepare("SELECT setting_value FROM admin_settings WHERE setting_key=?").bind(key).first();
    if(prior&&now-Number(prior.setting_value)<900000)continue;
    await env.DB.prepare("INSERT OR REPLACE INTO admin_settings(setting_key,setting_value) VALUES(?,?)").bind(key,String(now)).run();
-   const detail="اشتباه سلوك آلي محتمل: "+Number(item.probes||0)+" طلبات لمسارات غير معروفة و"+Number(item.failures||0)+" محاولات دخول فاشلة خلال 10 دقائق. لم يتم حظر العنوان تلقائياً.";
-   await env.DB.prepare("INSERT INTO security_events(event_type,severity,ip,route,detail,created_at) VALUES('automated_behavior_suspected','medium',?,'security-monitor',?,?)").bind(item.ip,detail,now).run();
+   const score=Number(item.risk_score||0),severity=score>=15?"high":"medium",detail="اشتباه سلوك آلي محتمل خلال 10 دقائق: درجة المخاطر "+score+"، "+Number(item.event_count||0)+" أحداث، "+Number(item.probes||0)+" محاولات لمسارات غير معروفة و"+Number(item.failures||0)+" محاولات دخول فاشلة. تم إصدار تنبيه فقط دون حظر تلقائي.";
+   await env.DB.prepare("INSERT INTO security_events(event_type,severity,ip,route,detail,created_at) VALUES('automated_behavior_suspected',?,?,'security-monitor',?,?)").bind(severity,item.ip,detail,now).run();
   }
  }catch(e){}
 }
