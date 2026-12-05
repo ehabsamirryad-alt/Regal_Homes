@@ -28,6 +28,8 @@ test("translates Arabic text into English and sends a bounded request",async()=>
   assert.ok(new TextEncoder().encode(calls[0].searchParams.get("q")).length<=450);
 });
 
+test("translates English listing text into Arabic",async()=>{const fakeFetch=async url=>({ok:true,json:async()=>({responseStatus:200,responseData:{translatedText:"شقة للبيع في مدينتي"}})});const result=await translateText("Apartment for sale in Madinaty","ar",fakeFetch);assert.equal(result,"شقة للبيع في مدينتي");});
+
 test("does not call a provider when a field is already in the requested language",async()=>{
   let called=false;
   const result=await translateText("Apartment for sale","en",async()=>{called=true;throw new Error("unexpected");});
