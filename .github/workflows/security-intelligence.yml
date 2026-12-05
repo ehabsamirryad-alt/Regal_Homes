@@ -24,6 +24,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: regal-homes-security-intelligence-${{ github.ref }}
@@ -65,7 +66,7 @@ jobs:
         run: |
           set -uo pipefail
           python -m pip install --disable-pip-version-check zizmor
-          zizmor --format=json .github/workflows > /tmp/regal-zizmor.json
+          zizmor --no-exit-codes --format=json .github/workflows > /tmp/regal-zizmor.json
           python - <<'PY'
           import json, pathlib
           p = pathlib.Path("/tmp/regal-zizmor.json")
@@ -76,6 +77,54 @@ jobs:
               findings = data
           print(f"zizmor findings: {len(findings) if isinstance(findings,list) else 'see report'}")
           PY
+      - name: Open or update daily security findings
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("fs");
+            const semgrep = fs.existsSync("/tmp/regal-semgrep.json")
+              ? JSON.parse(fs.readFileSync("/tmp/regal-semgrep.json", "utf8")) : {};
+            const zizmor = fs.existsSync("/tmp/regal-zizmor.json")
+              ? JSON.parse(fs.readFileSync("/tmp/regal-zizmor.json", "utf8")) : [];
+            const s = (semgrep.results || []).slice(0, 40).map(x => {
+              const e = x.extra || {};
+              return `- [${e.severity || "unknown"}] ${x.check_id || "rule"} — ${x.path || "?"}:${x.start?.line || "?"}`;
+            });
+            const z = (Array.isArray(zizmor) ? zizmor : []).slice(0, 40).map(x =>
+              `- [${x.determinations?.severity || "unknown"}] ${x.ident || "workflow finding"} — ${(x.locations || []).map(l => l.concrete?.path || l.symbolic?.key?.Local?.verbatim_path || "?").join(", ")}`
+            );
+            const findings = [...s, ...z];
+            if (!findings.length) {
+              core.info("No source/workflow findings were returned by the available scanners.");
+              return;
+            }
+            const title = "REGAL HOMES daily source security findings";
+            const runUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = [
+              "Automated read-only scanner report. Findings require reproduction and human triage; they are not proof of exploitability.",
+              "",
+              `Run: ${runUrl}`,
+              `Semgrep findings: ${(semgrep.results || []).length}`,
+              `zizmor findings: ${Array.isArray(zizmor) ? zizmor.length : "see artifact"}`,
+              "",
+              ...findings,
+              "",
+              "Full JSON reports are attached to the workflow run artifacts. No production code was changed."
+            ].join("\\n");
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner, repo: context.repo.repo, state: "open", per_page: 100
+            });
+            const existing = issues.find(i => i.title === title && !i.pull_request);
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner, repo: context.repo.repo, issue_number: existing.number, body
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner, repo: context.repo.repo, title, body
+              });
+            }
       - name: Publish audit artifacts
         if: always()
         uses: actions/upload-artifact@v4
