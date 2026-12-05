@@ -41,7 +41,7 @@ export async function resolveL10Session(request, env) {
     if (!raw || !device) return null;
     const tokenHash = await hash(raw), deviceHash = await hash(device), now = Date.now();
     const row = await env.DB.prepare("SELECT s.session_id,s.user_id,s.created_at,s.last_seen,s.expires_at,s.device_token_hash,s.mfa_verified,u.username,u.display_name,u.role_id,r.role_name,COALESCE(m.enabled,0) AS mfa_enabled,m.secret_ciphertext AS mfa_secret,c.force_password_change FROM admin_sessions s JOIN trusted_devices td ON td.token_hash=? AND td.revoked=0 JOIN admin_users u ON u.user_id=s.user_id AND u.enabled=1 JOIN admin_roles r ON r.role_id=u.role_id JOIN admin_user_credentials c ON c.user_id=u.user_id LEFT JOIN admin_user_mfa m ON m.user_id=u.user_id WHERE s.token_hash=? AND s.expires_at>? AND s.revoked_at IS NULL").bind(deviceHash, tokenHash, now).first();
-    if (!row || (row.device_token_hash && row.device_token_hash !== deviceHash)) return null;
+    if (!row || row.device_token_hash !== deviceHash) return null;
     if (["owner", "admin", "editor"].includes(row.role_id) && Number(row.mfa_enabled) !== 1) return null;
     if (Number(row.mfa_enabled) === 1 && (Number(row.mfa_verified) !== 1 || !row.mfa_secret)) return null;
     if (Number(row.force_password_change) === 1) return { ...row, token_hash: tokenHash, device_token_hash: deviceHash, restricted: true };
