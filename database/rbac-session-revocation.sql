@@ -46,8 +46,8 @@ INSERT OR IGNORE INTO admin_role_permissions(role_id,permission_id,allowed)
 INSERT OR IGNORE INTO admin_role_permissions(role_id,permission_id,allowed) VALUES
  ('admin','listings.read',1),('admin','listings.create',1),('admin','listings.update',1),('admin','listings.delete',1),
  ('admin','security.read',1),('admin','devices.revoke',1),('admin','sessions.read',1),('admin','sessions.revoke',1),('admin','rbac.read',1),
- ('editor','listings.read',1),('editor','listings.create',1),('editor','listings.update',1),
- ('viewer','listings.read',1);
+ ('editor','listings.read',1),('editor','listings.create',1),('editor','listings.update',1),('editor','sessions.read',1),('editor','sessions.revoke',1),
+ ('viewer','listings.read',1),('viewer','sessions.read',1),('viewer','sessions.revoke',1);
 ALTER TABLE admin_sessions ADD COLUMN session_id TEXT;
 ALTER TABLE admin_sessions ADD COLUMN user_id TEXT NOT NULL DEFAULT 'owner';
 ALTER TABLE admin_sessions ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0;
