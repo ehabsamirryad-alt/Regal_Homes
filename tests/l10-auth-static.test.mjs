@@ -73,3 +73,19 @@ test("Only bootstrap owner can manage users; owner role cannot be assigned throu
   assert.match(auth, /target\.user_id === "owner"/);
   assert.match(auth, /path === "\/api\/admin\/mfa\/disable"[\s\S]*}, 403/);
 });
+
+
+test("L10 request path never reads legacy singleton credentials before authentication dispatch", () => {
+  assert.match(worker, /const cfg=\{password_hash:null\}/);
+  assert.doesNotMatch(worker, /const cfg=await env\.DB\.prepare\(["']SELECT password_hash FROM admin_config/);
+  assert.match(worker, /const l10AuthResponse=await handleL10Auth\(request,env,\{path:p,method:m\}\);if\(l10AuthResponse\)return l10AuthResponse/);
+});
+
+test("L10 sessions fail closed when the device binding is missing or mismatched", () => {
+  assert.match(auth, /if \(!row \|\| row\.device_token_hash !== deviceHash\) return null/);
+});
+
+test("Cookie-authenticated mutations require exact same-origin JSON requests", () => {
+  assert.match(worker, /if\(!origin\|\|origin!==u\.origin\|\|site===\"cross-site\"\)return new Response\(\"Forbidden\",\{status:403/);
+  assert.match(worker, /if\(!ct\.toLowerCase\(\)\.includes\(\"application\/json\"\)\)return new Response\(\"Unsupported Media Type\",\{status:415/);
+});
