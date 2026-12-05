@@ -1,0 +1,106 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { totpAt } from "../mfa.js";
+const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function decodeBase32(input) {
+  let bits = 0, value = 0; const out = [];
+  for (const char of input) { value = (value << 5) | alphabet.indexOf(char); bits += 5; if (bits >= 8) { out.push((value >>> (bits - 8)) & 255); bits -= 8; } }
+  return new Uint8Array(out);
+}
+
+const base = process.env.BASE_URL || "http://127.0.0.1:8787";
+if (!/^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(base)) throw new Error("L8 is restricted to loopback only");
+const credentials = JSON.parse(await readFile("/tmp/regal-l8-credentials.json", "utf8"));
+const failures = [];
+let passed = 0;
+const assert = (condition, name, detail = "") => {
+  if (!condition) { failures.push({ name, detail }); console.error("FAIL", name, detail); }
+  else { passed++; console.log("PASS", name); }
+};
+const cookieMap = new Map();
+function absorbCookies(response) {
+  const values = typeof response.headers.getSetCookie === "function"
+    ? response.headers.getSetCookie()
+    : [response.headers.get("set-cookie") || ""];
+  for (const raw of values) {
+    const pair = raw.split(";")[0];
+    const index = pair.indexOf("=");
+    if (index < 1) continue;
+    const name = pair.slice(0, index), value = pair.slice(index + 1);
+    if (!value || /Max-Age=0/i.test(raw)) cookieMap.delete(name);
+    else cookieMap.set(name, value);
+  }
+}
+const cookieHeader = () => [...cookieMap].map(([k,v]) => k + "=" + v).join("; ");
+async function call(path, { method = "GET", body, cookies = true } = {}) {
+  const headers = {};
+  if (body !== undefined) headers["content-type"] = "application/json";
+  if (cookies && cookieMap.size) headers.cookie = cookieHeader();
+  const response = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: "manual" });
+  absorbCookies(response);
+  let data = {};
+  try { data = await response.json(); } catch {}
+  return { response, data };
+}
+async function startLogin() {
+  const result = await call("/api/admin/login", { method: "POST", body: { password: credentials.password } });
+  assert(result.response.status === 200 && result.data.mfaRequired === true, "password accepted but MFA required");
+  assert(!cookieMap.has("rh_session"), "password-only login did not issue an admin session");
+  assert(cookieMap.has("rh_mfa_challenge"), "short-lived MFA challenge cookie issued");
+  return result;
+}
+async function verify(code) {
+  return call("/api/admin/mfa/verify", { method: "POST", body: { code } });
+}
+
+const anonymous = await call("/api/admin/security", { cookies: false });
+assert(anonymous.response.status === 401, "anonymous admin security endpoint denied");
+const wrongPassword = await call("/api/admin/login", { method: "POST", body: { password: "definitely-not-the-lab-password" }, cookies: false });
+assert(wrongPassword.response.status === 401, "invalid password denied");
+
+await startLogin();
+const now = Date.now();
+const currentCounter = Math.floor(now / 30000);
+const secretBytes = decodeBase32(credentials.totpSecret);
+const acceptedCodes = new Set(await Promise.all([currentCounter - 1, currentCounter, currentCounter + 1].map(counter => totpAt(secretBytes, counter))));
+let invalidCode = "000000";
+while (acceptedCodes.has(invalidCode)) invalidCode = String((Number(invalidCode) + 1) % 1000000).padStart(6, "0");
+const badCode = await verify(invalidCode);
+assert(badCode.response.status === 401, "invalid TOTP rejected");
+const code = await totpAt(secretBytes, currentCounter);
+const totpResult = await verify(code);
+assert(totpResult.response.status === 200 && totpResult.data.ok === true, "valid TOTP completes authenticated login");
+assert(cookieMap.has("rh_session") && cookieMap.has("rh_device"), "session and trusted-device cookies issued");
+const setCookieHeaders = typeof totpResult.response.headers.getSetCookie === "function" ? totpResult.response.headers.getSetCookie() : [];
+assert(setCookieHeaders.some(x => /rh_session=.*HttpOnly/i.test(x) && /Secure/i.test(x) && /SameSite=Strict/i.test(x)), "session cookie has HttpOnly Secure SameSite=Strict");
+const savedSession = cookieMap.get("rh_session");
+const savedDevice = cookieMap.get("rh_device");
+cookieMap.delete("rh_device");
+const sessionOnly = await call("/api/admin/security");
+assert(sessionOnly.response.status === 401, "session token without trusted-device cookie denied");
+cookieMap.set("rh_device", "a".repeat(64));
+const wrongDevice = await call("/api/admin/security");
+assert(wrongDevice.response.status === 401, "session bound to a different device denied");
+cookieMap.set("rh_device", savedDevice);
+cookieMap.set("rh_session", savedSession);
+const adminAccess = await call("/api/admin/security");
+assert(adminAccess.response.status === 200, "authenticated MFA session reaches admin security endpoint");
+const status = await call("/api/admin/mfa/status");
+assert(status.response.status === 200 && status.data.enabled === true, "MFA status confirms enabled for synthetic admin");
+await call("/api/admin/logout", { method: "POST" });
+const afterLogout = await call("/api/admin/security");
+assert(afterLogout.response.status === 401, "logout revokes the synthetic admin session");
+
+await startLogin();
+const recovery = await verify(credentials.recoveryCode);
+assert(recovery.response.status === 200 && recovery.data.ok === true, "single-use recovery code accepted");
+await call("/api/admin/logout", { method: "POST" });
+await startLogin();
+const reusedRecovery = await verify(credentials.recoveryCode);
+assert(reusedRecovery.response.status === 401, "reused recovery code rejected");
+
+const finalAnonymous = await call("/api/admin/security", { cookies: false });
+assert(finalAnonymous.response.status === 401, "anonymous access remains denied after authenticated test");
+const report = { level: "L8", passed, failed: failures.length, failures, target: "loopback-only synthetic admin", productionTouched: false, generatedAt: new Date().toISOString() };
+await writeFile("/tmp/regal-l8-report.json", JSON.stringify(report, null, 2), { mode: 0o600 });
+console.log(JSON.stringify(report, null, 2));
+if (failures.length) process.exit(1);

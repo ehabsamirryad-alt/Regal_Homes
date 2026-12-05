@@ -62,11 +62,18 @@ jobs:
           set -euo pipefail
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=/tmp/regal-homes-security-lab.sql --config=wrangler.security-lab.toml
           rm -f /tmp/regal-homes-security-lab.sql
+      - name: Seed synthetic admin and MFA in isolated D1
+        run: |
+          set -euo pipefail
+          node tests/seed-security-lab-admin.mjs
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=/tmp/regal-l8-seed.sql --config=wrangler.security-lab.toml
+          rm -f /tmp/regal-l8-seed.sql
       - name: Start isolated local Worker
         shell: bash
         run: |
           set -euo pipefail
-          npx --yes wrangler@4.171.0 dev --local --ip 127.0.0.1 --port 8787 --config=wrangler.security-lab.toml > /tmp/regal-homes-security-lab-worker.log 2>&1 &
+          LAB_MFA_KEY="$(node -e 'const c=require("fs").readFileSync("/tmp/regal-l8-credentials.json","utf8");process.stdout.write(JSON.parse(c).rootKey)')"
+          npx --yes wrangler@4.171.0 dev --local --ip 127.0.0.1 --port 8787 --var "MFA_ENCRYPTION_KEY:$LAB_MFA_KEY" --config=wrangler.security-lab.toml > /tmp/regal-homes-security-lab-worker.log 2>&1 &
           echo $! > /tmp/regal-homes-security-lab-worker.pid
           worker_pid="$(cat /tmp/regal-homes-security-lab-worker.pid)"
           for attempt in $(seq 1 30); do
@@ -88,6 +95,8 @@ jobs:
         run: SECURITY_LEVEL=5 node tests/security-smoke.mjs
       - name: L6-L7 bounded fuzz and resilience suite
         run: node tests/security-lab-fuzz.mjs
+      - name: L8 synthetic admin, MFA, recovery and trusted-session suite
+        run: node tests/security-lab-l8.mjs
       - name: Stop isolated Worker
         if: always()
         shell: bash
@@ -95,12 +104,15 @@ jobs:
           if [ -f /tmp/regal-homes-security-lab-worker.pid ]; then
             kill "$(cat /tmp/regal-homes-security-lab-worker.pid)" 2>/dev/null || true
           fi
+          rm -f /tmp/regal-l8-credentials.json /tmp/regal-l8-seed.sql /tmp/regal-homes-source.sql /tmp/regal-homes-lab.sql.enc /tmp/regal-homes-security-lab.sql
       - name: Publish sanitized diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: regal-homes-security-lab-${{ github.run_id }}
-          path: /tmp/regal-homes-security-lab-worker.log
+          path: |
+            /tmp/regal-homes-security-lab-worker.log
+            /tmp/regal-l8-report.json
           if-no-files-found: ignore
           retention-days: 14
       - name: Security lab summary
@@ -116,7 +128,14 @@ jobs:
             echo "- L1-L5: layered security regression checks"
             echo "- L6: deterministic input fuzz corpus (read-only)"
             echo "- L7: bounded resilience and authorization checks (4 concurrent read-only requests)"
+            echo "- L8: ephemeral synthetic admin, password+TOTP, recovery-code replay, trusted session, logout"
+            echo "- Synthetic MFA key and credentials exist only in the isolated runner; production credentials are never read"
             echo "- Automatic production code changes/deployments: disabled; findings require review"
+            if [ -f /tmp/regal-l8-report.json ]; then
+              echo ""
+              echo "### L8 machine-readable results"
+              cat /tmp/regal-l8-report.json
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
   failure-triage:
@@ -137,7 +156,7 @@ jobs:
               "",
               `Run: ${runUrl}`,
               "",
-              "Review the failing L0-L7 step and sanitized Worker log artifact. The workflow did not target production.",
+              "Review the failing L0-L8 step and sanitized Worker log artifact. The workflow did not target production.",
               "Do not auto-merge or deploy a speculative fix. Reproduce in the isolated lab, patch on a branch, and rerun the suite."
             ].join("\n");
             const { data: issues } = await github.rest.issues.listForRepo({
