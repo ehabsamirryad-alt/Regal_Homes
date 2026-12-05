@@ -23,8 +23,8 @@ test("translates Arabic property copy into English using the dedicated Cloudflar
     assert.equal(model,"@cf/meta/m2m100-1.2b");
     assert.equal(input.source_lang,"ar");
     assert.equal(input.target_lang,"en");
-    assert.equal(input.text,"شقة فاخرة في مدينتي");
-    return {translated_text:"Luxury apartment in Madinaty"};
+    assert.equal(input.text,"شقة فاخرة في ZXQREGALPLACEZEROQXZ");
+    return {translated_text:"Luxury apartment in ZXQREGALPLACEZEROQXZ"};
   }}};
   assert.equal(await translateText("شقة فاخرة في مدينتي","en",env),"Luxury apartment in Madinaty");
   assert.equal(calls,1);
