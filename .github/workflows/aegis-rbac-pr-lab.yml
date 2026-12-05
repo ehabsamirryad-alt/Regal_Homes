@@ -25,11 +25,11 @@ jobs:
     env:
       BASE_URL: http://127.0.0.1:8787
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: "22.12.0"
       - name: Build a fresh synthetic-only D1 database
@@ -75,7 +75,7 @@ jobs:
           rm -f /dev/shm/regal-l8-credentials.json /dev/shm/regal-l8-seed.sql /dev/shm/regal-rbac-seed.sql
       - name: Publish sanitized AEGIS evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: aegis-rbac-pr-evidence-${{ github.run_id }}
           path: |
