@@ -86,7 +86,7 @@ assert {"token_hash", "created_at", "expires_at", "attempts", "ip"} <= columns
 
 # Exercise the exact session authorization predicate: an MFA-enabled account
 # accepts only sessions explicitly marked as having completed the second factor.
-db.execute("INSERT INTO admin_mfa_config(id, enabled, last_totp_counter, created_at, updated_at) VALUES(1, 1, -1, 1, 1)")
+db.execute("UPDATE admin_mfa_config SET enabled=1 WHERE id=1")
 session_query = """SELECT s.expires_at FROM admin_sessions s
 LEFT JOIN admin_mfa_config m ON m.id=1
 WHERE s.token_hash=? AND s.expires_at>? AND (COALESCE(m.enabled,0)=0 OR s.mfa_verified=1)"""
