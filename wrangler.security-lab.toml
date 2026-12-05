@@ -1,0 +1,9 @@
+name = "regal-homes-security-lab"
+main = "worker.js"
+compatibility_date = "2026-12-04"
+workers_dev = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "regal-homes-security-lab"
+database_id = "00000000-0000-0000-0000-000000000001"
