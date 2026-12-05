@@ -10,8 +10,11 @@ async function securityScheduled(env){
   const maintenance=await env.DB.prepare("SELECT setting_value FROM admin_settings WHERE setting_key='security_maintenance_last_run'").first();
   if(!maintenance||now-Number(maintenance.setting_value)>21600000){
    await env.DB.prepare("DELETE FROM api_rate_limits WHERE window_start<?").bind(now-172800000).run();
+   await env.DB.prepare("DELETE FROM login_attempts WHERE window_start<?").bind(now-172800000).run();
+   await env.DB.prepare("DELETE FROM admin_login_attempts WHERE window_start<? AND blocked_until<?").bind(now-172800000,now).run();
    await env.DB.prepare("DELETE FROM admin_sessions WHERE expires_at<?").bind(now).run();
    try{await env.DB.prepare("DELETE FROM admin_mfa_challenges WHERE expires_at<?").bind(now).run();await env.DB.prepare("DELETE FROM admin_mfa_enrollments WHERE expires_at<?").bind(now).run()}catch(mfaCleanupError){}
+   await env.DB.prepare("DELETE FROM public_page_visits WHERE visited_at<?").bind(now-7776000000).run();
    await env.DB.prepare("DELETE FROM security_events WHERE created_at<?").bind(now-15552000000).run();
    await env.DB.prepare("INSERT OR REPLACE INTO admin_settings(setting_key,setting_value) VALUES('security_maintenance_last_run',?)").bind(String(now)).run();
   }
