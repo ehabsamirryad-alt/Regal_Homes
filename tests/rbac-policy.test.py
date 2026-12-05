@@ -73,12 +73,12 @@ print("PASS REGAL SENTINEL deduplication, recurrence reopening and finding histo
 l10_db = sqlite3.connect(":memory:")
 l10_db.executescript(schema)
 l10_db.executescript("""
-CREATE TABLE admin_mfa_config (
+CREATE TABLE IF NOT EXISTS admin_mfa_config (
  id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0,
  secret_ciphertext TEXT, last_totp_counter INTEGER NOT NULL DEFAULT -1,
  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
 );
-CREATE TABLE admin_mfa_recovery_codes (
+CREATE TABLE IF NOT EXISTS admin_mfa_recovery_codes (
  code_hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL, used_at INTEGER
 );
 """)
