@@ -64,7 +64,8 @@ jobs:
         with:
           script: |
             const fs = require("fs");
-            const path = "/tmp/aegis-visual-report.md";
+            const path = "/tmp/aegis-visual-report.md
+            package-lock.json";
             if (!fs.existsSync(path)) { core.warning("No AEGIS visual report was generated."); return; }
             const body = fs.readFileSync(path, "utf8");
             const title = "REGAL HOMES AEGIS visual UX findings";
