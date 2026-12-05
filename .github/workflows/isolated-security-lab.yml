@@ -1,0 +1,105 @@
+name: REGAL HOMES isolated security lab
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regal-homes-isolated-security-lab
+  cancel-in-progress: false
+
+jobs:
+  isolated-lab:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      D1_BACKUP_ENCRYPTION_KEY: ${{ secrets.D1_BACKUP_ENCRYPTION_KEY }}
+      BASE_URL: http://127.0.0.1:8787
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Verify encrypted backup secret exists
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$D1_BACKUP_ENCRYPTION_KEY" || { echo "::error::D1_BACKUP_ENCRYPTION_KEY is missing."; exit 1; }
+      - name: Fetch latest encrypted D1 backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin d1-backups
+          latest="$(git ls-tree -r --name-only origin/d1-backups backups/d1 | sort -r | head -n 1)"
+          test -n "$latest" || { echo "::error::No encrypted D1 backup found."; exit 1; }
+          git show "origin/d1-backups:$latest" > /tmp/regal-homes-lab.sql.enc
+          echo "Using encrypted snapshot: $latest"
+      - name: Decrypt and sanitize isolated database snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/d1-backup-crypto.mjs decrypt /tmp/regal-homes-lab.sql.enc /tmp/regal-homes-source.sql
+          python3 tests/prepare-security-lab-db.py /tmp/regal-homes-source.sql /tmp/regal-homes-security-lab.sql
+          rm -f /tmp/regal-homes-lab.sql.enc /tmp/regal-homes-source.sql
+      - name: Restore snapshot into local-only D1 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 d1 execute regal-homes-security-lab --local --file=/tmp/regal-homes-security-lab.sql --config=wrangler.security-lab.toml
+          rm -f /tmp/regal-homes-security-lab.sql
+      - name: Start isolated local Worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 dev --local --ip 127.0.0.1 --port 8787 --config=wrangler.security-lab.toml > /tmp/regal-homes-security-lab-worker.log 2>&1 &
+          echo $! > /tmp/regal-homes-security-lab-worker.pid
+          for attempt in $(seq 1 40); do
+            if curl --silent --fail http://127.0.0.1:8787/health >/dev/null; then
+              echo "Isolated Worker is ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/regal-homes-security-lab-worker.log
+          exit 1
+      - name: L0-L5 security regression suite
+        run: SECURITY_LEVEL=5 node tests/security-smoke.mjs
+      - name: L6-L7 bounded fuzz and resilience suite
+        run: node tests/security-lab-fuzz.mjs
+      - name: Stop isolated Worker
+        if: always()
+        shell: bash
+        run: |
+          if [ -f /tmp/regal-homes-security-lab-worker.pid ]; then
+            kill "$(cat /tmp/regal-homes-security-lab-worker.pid)" 2>/dev/null || true
+          fi
+      - name: Publish sanitized diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regal-homes-security-lab-${{ github.run_id }}
+          path: /tmp/regal-homes-security-lab-worker.log
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Security lab summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## REGAL HOMES isolated security lab"
+            echo "- Target: local loopback Worker only"
+            echo "- Database: sanitized copy of latest encrypted D1 backup"
+            echo "- Production D1 and production Worker: not targeted"
+            echo "- L0: backup authenticity, schema, sanitization and SQLite integrity"
+            echo "- L1-L5: layered security regression checks"
+            echo "- L6: deterministic input fuzz corpus (read-only)"
+            echo "- L7: bounded resilience and authorization checks (4 concurrent read-only requests)"
+            echo "- Automatic production code changes/deployments: disabled; findings require review"
+          } >> "$GITHUB_STEP_SUMMARY"
