@@ -23,13 +23,13 @@ async function call(path, { method = "GET", body } = {}) {
   let data = {}; try { data = await response.json(); } catch {}
   return { response, data };
 }
-const login = await call("/api/admin/login", { method: "POST", body: { password: credentials.password } });
+const login = await call("/api/admin/login", { method: "POST", body: { username: "owner", password: credentials.password } });
 assert.equal(login.response.status, 200, "synthetic owner password accepted");
 assert.equal(login.data.mfaRequired, true, "MFA challenge remains mandatory");
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 let bits = 0, value = 0; const bytes = [];
 for (const char of credentials.totpSecret) { value = (value << 5) | alphabet.indexOf(char); bits += 5; if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 255); bits -= 8; } }
-const counter = Math.floor(Date.now() / 30000) + 1;
+const counter = Math.floor(Date.now() / 30000) - 1;
 const code = await totpAt(new Uint8Array(bytes), counter);
 const verified = await call("/api/admin/mfa/verify", { method: "POST", body: { code } });
 assert.equal(verified.response.status, 200, "synthetic MFA completes owner login");
