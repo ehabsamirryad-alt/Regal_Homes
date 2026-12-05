@@ -166,6 +166,10 @@ try {
     assert.equal(await adminPage.locator("#rbacIdentity").count(), 1);
     assert.equal(await adminPage.locator("#adminSessions").count(), 1);
     if (engineName === "chromium") await adminPage.screenshot({ path: "artifacts/ui-audit/admin-" + viewport.width + ".png", fullPage: true });
+    await adminPage.locator('[data-admin-tab="account"]').first().click();
+    assert.equal(await adminPage.locator("#rbacIdentity").isVisible(), true);
+    assert.equal(await adminPage.locator("#adminSessions").isVisible(), true);
+    if (engineName === "chromium") await adminPage.screenshot({ path: "artifacts/ui-audit/admin-account-" + viewport.width + ".png", fullPage: true });
     console.log(JSON.stringify({ status: "passed", engine: engineName, viewport: viewport.width + "x" + viewport.height, admin: adminStyles, navigation: "passed" }));
     await adminPage.close();
   }
