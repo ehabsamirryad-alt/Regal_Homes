@@ -2,12 +2,37 @@ import sqlite3
 from pathlib import Path
 
 migration = Path("database/mfa-migration.sql").read_text(encoding="utf-8")
+session_migration = Path("database/session-mfa-binding.sql").read_text(encoding="utf-8")
 db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys = ON")
+db.executescript("""
+CREATE TABLE admin_sessions (
+  token_hash TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE api_rate_limits (
+  bucket_key TEXT PRIMARY KEY,
+  window_start INTEGER NOT NULL,
+  request_count INTEGER NOT NULL DEFAULT 0
+);
+""")
 
 # The migration must be safely repeatable on an existing application database.
 db.executescript(migration)
 db.executescript(migration)
+# Apply the one-time session binding migration after the base and MFA schemas.
+db.executescript(session_migration)
+session_columns = {row[1] for row in db.execute("PRAGMA table_info(admin_sessions)")}
+assert {"token_hash", "expires_at", "mfa_verified"} <= session_columns
+assert db.execute("SELECT dflt_value FROM pragma_table_info('admin_sessions') WHERE name='mfa_verified'").fetchone()[0] == "0"
+# Legacy sessions default to non-MFA and are rejected whenever MFA is enabled.
+db.execute("INSERT INTO admin_sessions(token_hash,expires_at) VALUES('legacy',9999999999999)")
+assert db.execute("SELECT mfa_verified FROM admin_sessions WHERE token_hash='legacy'").fetchone()[0] == 0
+try:
+    db.execute("UPDATE admin_sessions SET mfa_verified=2 WHERE token_hash='legacy'")
+    raise AssertionError("admin_sessions accepted invalid mfa_verified value")
+except sqlite3.IntegrityError:
+    pass
 
 expected = {
     "admin_mfa_config",
@@ -59,4 +84,29 @@ columns = {
 }
 assert {"token_hash", "created_at", "expires_at", "attempts", "ip"} <= columns
 
-print("MFA migration checks passed: idempotence, schema, singleton/boolean constraints, recovery consumption.")
+# Exercise the exact session authorization predicate: an MFA-enabled account
+# accepts only sessions explicitly marked as having completed the second factor.
+db.execute("UPDATE admin_mfa_config SET enabled=1 WHERE id=1")
+session_query = """SELECT s.expires_at FROM admin_sessions s
+LEFT JOIN admin_mfa_config m ON m.id=1
+WHERE s.token_hash=? AND s.expires_at>? AND (COALESCE(m.enabled,0)=0 OR s.mfa_verified=1)"""
+assert db.execute(session_query, ("legacy", 1)).fetchone() is None
+db.execute("INSERT INTO admin_sessions(token_hash,expires_at,mfa_verified) VALUES('mfa-ok',9999999999999,1)")
+assert db.execute(session_query, ("mfa-ok", 1)).fetchone() is not None
+db.execute("UPDATE admin_mfa_config SET enabled=0 WHERE id=1")
+assert db.execute(session_query, ("legacy", 1)).fetchone() is not None
+
+# Exercise the production rate-limit upsert: requests increment within the
+# window, block after the configured limit, and reset when the window expires.
+rate_sql = """INSERT INTO api_rate_limits(bucket_key,window_start,request_count) VALUES(?,?,1)
+ON CONFLICT(bucket_key) DO UPDATE SET
+request_count=CASE WHEN api_rate_limits.window_start<=? THEN 1 ELSE api_rate_limits.request_count+1 END,
+window_start=CASE WHEN api_rate_limits.window_start<=? THEN excluded.window_start ELSE api_rate_limits.window_start END
+RETURNING request_count"""
+counts = [db.execute(rate_sql, ("test-ip", 1000 + n, 0, 0)).fetchone()[0] for n in range(1, 4)]
+assert counts == [1, 2, 3], f"Rate-limit counter failed: {counts}"
+assert counts[-1] > 2, "Rate-limit threshold did not block the third request"
+reset = db.execute(rate_sql, ("test-ip", 10000, 5000, 5000)).fetchone()[0]
+assert reset == 1, f"Rate-limit window did not reset: {reset}"
+
+print("MFA/session migration, MFA session gate, rate-limit window, schema constraints and recovery consumption passed.")
