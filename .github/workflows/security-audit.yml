@@ -13,6 +13,8 @@ on:
       - "tests/**"
       - "database/**"
       - ".github/workflows/security-audit.yml"
+      - ".github/workflows/isolated-security-lab.yml"
+      - "wrangler.security-lab.toml"
   push:
     branches: [main, "security/**"]
     paths:
@@ -42,7 +44,7 @@ jobs:
         with:
           node-version: "20"
       - name: JavaScript syntax validation
-        run: node --check worker.js && node --check translations.mjs && node --check tests/translations.test.mjs && node --check passwords.js && node --check mfa.js && node --check styles.js && node --check tests/security-static.mjs && node --check tests/password-migration-simulation.mjs && node --check tests/css-browser-simulation.mjs && node --check tests/canonical-host.test.mjs
+        run: node --check worker.js && node --check translations.mjs && node --check tests/translations.test.mjs && node --check passwords.js && node --check mfa.js && node --check styles.js && node --check tests/security-static.mjs && node --check tests/password-migration-simulation.mjs && node --check tests/css-browser-simulation.mjs && node --check tests/canonical-host.test.mjs && node --check tests/security-lab-fuzz.mjs && python3 -m py_compile tests/prepare-security-lab-db.py
       - name: Static source guardrails
         run: node tests/security-static.mjs
       - name: Canonical production hostname regression test
