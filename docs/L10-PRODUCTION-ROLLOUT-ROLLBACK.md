@@ -37,7 +37,7 @@ Therefore an approved emergency rollback must:
 
 1. Run `database/l10-emergency-rollback.sql` immediately before restoring the previous Worker version. It deletes every session, revokes every trusted device, and clears pending MFA challenges/enrollments.
 2. Restore the previous Worker version.
-3. Sign in again as the bootstrap Owner. The L10 Worker keeps the Owner password hash, encrypted TOTP secret/counter, and recovery-code use state mirrored to the legacy singleton tables so the Owner can authenticate with the previous Worker. Database triggers also mirror Owner password/MFA/recovery-code changes made by the legacy Worker back into L10, and prevent the bootstrap Owner MFA from being disabled while the L10 schema remains installed.
+3. Sign in again as the bootstrap Owner. The L10 Worker keeps the Owner password hash, encrypted TOTP secret/counter, and recovery-code use state mirrored to the legacy singleton tables so the Owner can authenticate with the previous Worker. Database triggers also mirror Owner password/MFA/recovery-code changes made by the legacy Worker back into L10, and prevent the bootstrap Owner MFA from being disabled while the L10 schema remains installed. A session-metadata trigger also fills L10 session IDs and timestamps when the legacy Worker creates a fresh Owner session.
 4. Treat all delegated accounts as unavailable while the legacy Worker is active. Their L10 credentials and audit records remain in D1; do not delete them.
 5. Do not drop the additive L10 tables or RBAC/session columns during code rollback. A code rollback is not a database rollback.
 
