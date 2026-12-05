@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { createHmac } from "node:crypto";
+import { createHmac, createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 
 const base = process.env.BASE_URL || "http://127.0.0.1:8787";
 const seed = JSON.parse(await readFile("/dev/shm/regal-l8-credentials.json", "utf8"));
@@ -139,6 +140,11 @@ const userAfterEnable = jar();
 await call("/api/admin/login", { method: "POST", cookies: userAfterEnable, data: { username: "lab.viewer", password: "Strong-Viewer-456!" }, expected: 200 });
 const sessionCookie = userAfterEnable.get("rh_session"), deviceCookie = userAfterEnable.get("rh_device");
 assert.ok(sessionCookie && deviceCookie);
+const sessionHash = createHash("sha256").update(sessionCookie).digest("hex");
+const detachDevice = spawnSync("npx", ["--yes", "wrangler@4.171.0", "d1", "execute", "regal-homes-security-lab", "--local", "--command=UPDATE admin_sessions SET device_token_hash=NULL WHERE token_hash='" + sessionHash + "' AND revoked_at IS NULL", "--config=wrangler.security-lab.toml"], { encoding: "utf8", timeout: 60000 });
+assert.equal(detachDevice.status, 0, "could not prepare the null-device-binding regression fixture: " + String(detachDevice.stderr || detachDevice.stdout).slice(-1000));
+assert.equal((await call("/api/admin/rbac/me", { cookies: userAfterEnable })).status, 401, "a session with a missing device binding must fail closed");
+pass("session with a missing device binding is rejected even when the browser presents a valid trusted-device cookie");
 await call("/api/admin/logout", { method: "POST", cookies: userAfterEnable, data: {}, expected: 200 });
 assert.equal(userAfterEnable.has("rh_session"), false);
 assert.equal(userAfterEnable.has("rh_device"), false);
