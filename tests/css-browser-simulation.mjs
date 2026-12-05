@@ -105,10 +105,10 @@ try {
     assert.equal(adminStyles.inlineStyles, 0);
     assert.equal(adminStyles.inlineStyleBlocks, 0);
     assert.equal(adminStyles.horizontalOverflow, false);
-    await adminPage.locator('[data-admin-tab="security"]').click();
+    await adminPage.locator('[data-admin-tab="security"]').first().click();
     assert.equal(await adminPage.locator('[data-admin-panel="security"]').evaluate(el => el.hidden), false);
     assert.equal(await adminPage.locator('[data-admin-panel="dashboard"]').evaluate(el => el.hidden), true);
-    await adminPage.locator('[data-admin-tab="listings"]').click();
+    await adminPage.locator('[data-admin-tab="listings"]').first().click();
     await adminPage.locator('[data-listing-view="list"]').first().click();
     assert.equal(await adminPage.locator("#listingItemsSection").evaluate(el => el.hidden), false);
     assert.equal(await adminPage.locator("#listingFormSection").evaluate(el => el.hidden), true);
