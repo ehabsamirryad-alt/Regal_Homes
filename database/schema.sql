@@ -1,15 +1,3 @@
-CREATE INDEX idx_public_page_visits_device ON public_page_visits(device_id,visited_at DESC);
-
-CREATE INDEX idx_public_page_visits_time ON public_page_visits(visited_at DESC);
-
-CREATE INDEX idx_security_events_created ON security_events(created_at DESC);
-
-CREATE INDEX idx_trusted_devices_seen ON trusted_devices(last_seen DESC);
-
-CREATE INDEX listings_created_idx ON listings(created_at DESC);
-
-CREATE INDEX listings_public_idx ON listings(status, created_at);
-
 CREATE TABLE admin_config (id INTEGER PRIMARY KEY CHECK(id=1), password_hash TEXT NOT NULL);
 
 CREATE TABLE admin_login_attempts (ip TEXT PRIMARY KEY, attempts INTEGER NOT NULL DEFAULT 0, window_start INTEGER NOT NULL, blocked_until INTEGER NOT NULL DEFAULT 0);
@@ -33,3 +21,15 @@ CREATE TABLE security_ai_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, risk_lev
 CREATE TABLE security_events (id INTEGER PRIMARY KEY AUTOINCREMENT, event_type TEXT NOT NULL, severity TEXT NOT NULL DEFAULT 'info', ip TEXT, user_agent TEXT, route TEXT, detail TEXT, created_at INTEGER NOT NULL, ai_reviewed INTEGER NOT NULL DEFAULT 0);
 
 CREATE TABLE trusted_devices (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, label TEXT NOT NULL, first_ip TEXT, last_ip TEXT, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, first_city TEXT, last_city TEXT, first_region TEXT, last_region TEXT, first_country TEXT, last_country TEXT);
+
+CREATE INDEX idx_public_page_visits_device ON public_page_visits(device_id,visited_at DESC);
+
+CREATE INDEX idx_public_page_visits_time ON public_page_visits(visited_at DESC);
+
+CREATE INDEX idx_security_events_created ON security_events(created_at DESC);
+
+CREATE INDEX idx_trusted_devices_seen ON trusted_devices(last_seen DESC);
+
+CREATE INDEX listings_created_idx ON listings(created_at DESC);
+
+CREATE INDEX listings_public_idx ON listings(status, created_at);
