@@ -1,5 +1,5 @@
 -- REGAL SENTINEL L10: independent administrator identities.
--- Additive and re-runnable. Apply only to disposable D1 until L10 is fully tested.
+-- Additive and re-runnable. Rehearsed twice against the synthetic legacy-production D1 fixture.
 -- Existing singleton credentials and MFA are copied to the existing owner identity.
 -- This migration does not change the live login route or production data.
 
@@ -299,3 +299,6 @@ BEGIN
       last_seen=CASE WHEN CAST(COALESCE(NEW.last_seen,0) AS INTEGER)=0 THEN CAST(strftime('%s','now') AS INTEGER)*1000 ELSE NEW.last_seen END
   WHERE token_hash=NEW.token_hash;
 END;
+
+-- Production use is gated by docs/L10-PRODUCTION-ROLLOUT-ROLLBACK.md: verified encrypted restore,
+-- exact read-only baseline, reviewed migration order, and explicit approval of this migration + Worker SHA.
