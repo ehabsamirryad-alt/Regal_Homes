@@ -41,3 +41,17 @@ test("Migration adds independent session metadata without storing bearer tokens"
   assert.match(migration, /CREATE UNIQUE INDEX IF NOT EXISTS idx_admin_sessions_session_id/);
   assert.doesNotMatch(migration, /session_token TEXT|raw_token TEXT/i);
 });
+
+test("REGAL SENTINEL exposes a separate protected admin dashboard and read API", () => {
+  assert.match(worker, /data-admin-tab=\\\\\"sentinel\\\\\"/);
+  assert.match(worker, /data-admin-panel=\\\\\"sentinel\\\\\"/);
+  assert.match(worker, /if\(p===\"\\/api\\/admin\\/sentinel\"&&m===\"GET\"\)[\s\S]*?hasPermission\(\"sentinel.read\"\)/);
+  assert.match(worker, /if\(p===\"\\/api\\/admin\\/sentinel\\/resolve\"&&m===\"POST\"\)[\s\S]*?current.role_id!==\"owner\"/);
+});
+test("Minute monitor stores deduplicated advisory findings without self-modifying code", () => {
+  assert.match(worker, /async scheduled\(controller,env,ctx\)/);
+  assert.match(worker, /async function upsertSentinelFinding/);
+  assert.match(worker, /sentinel_last_check/);
+  assert.match(worker, /fingerprint TEXT NOT NULL UNIQUE/);
+  assert.match(worker, /لا يغيّر الكود أو الصلاحيات ولا ينشر تحديثات تلقائياً/);
+});
