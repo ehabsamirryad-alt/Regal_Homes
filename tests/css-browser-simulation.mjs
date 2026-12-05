@@ -7,15 +7,30 @@ import styles from "../styles.js";
 const worker = await readFile(new URL("../worker.js", import.meta.url), "utf8");
 const screenshotDir = process.env.AEGIS_SCREENSHOT_DIR || "/tmp/aegis-visual";
 await mkdir(screenshotDir, { recursive: true });
-async function runAegisA11yAudit(page, name, viewportWidth) {
-  await page.evaluate(({ source, nonceValue }) => {
-    const script = document.createElement("script");
-    script.nonce = nonceValue;
-    script.textContent = source;
-    document.head.append(script);
-    if (!window.axe) throw new Error("axe-core could not load under the page CSP nonce");
-  }, { source: axe.source, nonceValue: nonce });
-  const result = await page.evaluate(async () => window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } }));
+async function runAegisA11yAudit(browser, sourcePage, name, viewportWidth) {
+  const auditPage = await browser.newPage({ viewport: sourcePage.viewportSize() });
+  const origin = new URL(sourcePage.url()).origin;
+  await auditPage.route("**/*", async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) {
+      if (url.hostname === "fonts.googleapis.com") return route.fulfill({ status: 200, contentType: "text/css", body: "" });
+      if (url.hostname === "fonts.gstatic.com") return route.fulfill({ status: 200, contentType: "font/woff2", body: "" });
+      return route.abort();
+    }
+    const response = await route.fetch();
+    const headers = { ...response.headers() };
+    delete headers["content-security-policy"];
+    await route.fulfill({ response, headers });
+  });
+  await auditPage.goto(sourcePage.url());
+  if (name.startsWith("admin-")) {
+    await auditPage.evaluate(() => window.show());
+    if (name === "admin-security") await auditPage.locator('[data-admin-tab="security"]').first().click();
+    if (name === "admin-listings") await auditPage.locator('[data-admin-tab="listings"]').first().click();
+    if (name === "admin-account") await auditPage.locator('[data-admin-tab="account"]').first().click();
+  }
+  await auditPage.addScriptTag({ content: axe.source });
+  const result = await auditPage.evaluate(async () => window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] } }));
   const report = {
     page: name,
     viewportWidth,
@@ -28,6 +43,7 @@ async function runAegisA11yAudit(page, name, viewportWidth) {
   };
   await writeFile(screenshotDir + "/axe-" + name + "-" + viewportWidth + ".json", JSON.stringify(report, null, 2), { mode: 0o600 });
   console.log("AEGIS_A11Y " + JSON.stringify({ page: name, viewportWidth, violations: report.violations.length, passes: report.passes, incomplete: report.incomplete }));
+  await auditPage.close();
 }
 
 const homepage = await readFile(new URL("../index.html", import.meta.url), "utf8");
@@ -42,7 +58,7 @@ const withNonce = html => html.replace(/<script(?=[\s>])/gi, '<script nonce="' +
 const server = createServer((req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
   const headers = {
-    "content-security-policy": "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'nonce-" + nonce + "' https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' https://fonts.googleapis.com; style-src-attr 'none'; img-src 'self' data: blob: https:; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' https://www.google-analytics.com https://region1.google-analytics.com https://analytics.google.com https://www.googletagmanager.com;",
+    "content-security-policy": "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'nonce-" + nonce + "' https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' https://fonts.googleapis.com; style-src-attr 'none'; img-src 'self' data: blob: https:; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' https://fonts.googleapis.com https://www.google-analytics.com https://region1.google-analytics.com https://analytics.google.com https://www.googletagmanager.com;",
     "x-content-type-options": "nosniff"
   };
   if (url.pathname === "/assets/regal.css") {
@@ -114,7 +130,7 @@ try {
     assert.equal(home.listingDisplay, "grid");
     assert.equal(home.emptyDisplay, "none");
     assert.equal(home.cssLink, true);
-    if (engineName === "chromium") { await runAegisA11yAudit(page, "homepage", viewport.width); await page.screenshot({ path: screenshotDir + "/homepage-" + viewport.width + "x" + viewport.height + ".png", fullPage: true }); }
+    if (engineName === "chromium") { await runAegisA11yAudit(browser, page, "homepage", viewport.width); await page.screenshot({ path: screenshotDir + "/homepage-" + viewport.width + "x" + viewport.height + ".png", fullPage: true }); }
     await page.evaluate(() => document.querySelector(".empty-state").classList.add("is-visible"));
     assert.equal(await page.locator(".empty-state").evaluate(el => getComputedStyle(el).display), "block");
     const homeInteractions = await page.evaluate(() => {
@@ -198,19 +214,19 @@ try {
     assert.equal(adminStyles.inlineStyles, 0);
     assert.equal(adminStyles.inlineStyleBlocks, 0);
     assert.equal(adminStyles.horizontalOverflow, false);
-    if (engineName === "chromium") { await adminPage.screenshot({ path: screenshotDir + "/admin-dashboard-" + viewport.width + "x" + viewport.height + ".png", fullPage: true }); await runAegisA11yAudit(adminPage, "admin-dashboard", viewport.width); }
+    if (engineName === "chromium") { await adminPage.screenshot({ path: screenshotDir + "/admin-dashboard-" + viewport.width + "x" + viewport.height + ".png", fullPage: true }); await runAegisA11yAudit(browser, adminPage, "admin-dashboard", viewport.width); }
     await adminPage.locator('[data-admin-tab="security"]').first().click();
     assert.equal(await adminPage.locator('[data-admin-panel="security"]').evaluate(el => el.hidden), false);
     assert.equal(await adminPage.locator('[data-admin-panel="dashboard"]').evaluate(el => el.hidden), true);
-    if (engineName === "chromium") { await runAegisA11yAudit(adminPage, "admin-security", viewport.width); await adminPage.screenshot({ path: screenshotDir + "/admin-security-" + viewport.width + "x" + viewport.height + ".png", fullPage: true }); }
+    if (engineName === "chromium") { await runAegisA11yAudit(browser, adminPage, "admin-security", viewport.width); await adminPage.screenshot({ path: screenshotDir + "/admin-security-" + viewport.width + "x" + viewport.height + ".png", fullPage: true }); }
     await adminPage.locator('[data-admin-tab="listings"]').first().click();
     await adminPage.locator('[data-listing-view="list"]').first().click();
     assert.equal(await adminPage.locator("#listingItemsSection").evaluate(el => el.hidden), false);
     assert.equal(await adminPage.locator("#listingFormSection").evaluate(el => el.hidden), true);
-    if (engineName === "chromium") { await runAegisA11yAudit(adminPage, "admin-listings", viewport.width); await adminPage.screenshot({ path: screenshotDir + "/admin-listings-" + viewport.width + "x" + viewport.height + ".png", fullPage: true }); }
+    if (engineName === "chromium") { await runAegisA11yAudit(browser, adminPage, "admin-listings", viewport.width); await adminPage.screenshot({ path: screenshotDir + "/admin-listings-" + viewport.width + "x" + viewport.height + ".png", fullPage: true }); }
     await adminPage.locator('[data-admin-tab="account"]').first().click();
     assert.equal(await adminPage.locator('[data-admin-panel="account"]').evaluate(el => el.hidden), false);
-    if (engineName === "chromium") { await runAegisA11yAudit(adminPage, "admin-account", viewport.width); await adminPage.screenshot({ path: screenshotDir + "/admin-account-" + viewport.width + "x" + viewport.height + ".png", fullPage: true }); }
+    if (engineName === "chromium") { await runAegisA11yAudit(browser, adminPage, "admin-account", viewport.width); await adminPage.screenshot({ path: screenshotDir + "/admin-account-" + viewport.width + "x" + viewport.height + ".png", fullPage: true }); }
     console.log(JSON.stringify({ status: "passed", engine: engineName, viewport: viewport.width + "x" + viewport.height, admin: adminStyles, navigation: "passed" }));
     await adminPage.close();
   }
