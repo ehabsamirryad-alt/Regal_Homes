@@ -104,6 +104,36 @@ export async function decryptTotpSecret(envelope, encryptionKeyBase64) {
   return decoder.decode(plain);
 }
 
+async function sessionMetadataEncryptionKey(root) {
+  const material = await crypto.subtle.importKey("raw", root, "HKDF", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: encoder.encode("REGAL-HOMES-AEGIS-v1"), info: encoder.encode("session-metadata-encryption") },
+    material, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]
+  );
+}
+
+export async function encryptSessionMetadata(value, encryptionKeyBase64) {
+  if (!encryptionKeyBase64) return null;
+  const root = rootKeyFromBase64(encryptionKeyBase64);
+  const key = await sessionMetadataEncryptionKey(root);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const additionalData = encoder.encode("REGAL-HOMES-SESSION-METADATA-v1");
+  const plain = encoder.encode(JSON.stringify(value));
+  const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData }, key, plain);
+  return "v1." + toBase64Url(iv) + "." + toBase64Url(new Uint8Array(cipher));
+}
+
+export async function decryptSessionMetadata(envelope, encryptionKeyBase64) {
+  if (!envelope) return null;
+  if (!encryptionKeyBase64) throw new Error("MFA_ENCRYPTION_KEY is not configured");
+  const parts = String(envelope).split(".");
+  if (parts.length !== 3 || parts[0] !== "v1") throw new Error("Unsupported session metadata envelope");
+  const key = await sessionMetadataEncryptionKey(rootKeyFromBase64(encryptionKeyBase64));
+  const additionalData = encoder.encode("REGAL-HOMES-SESSION-METADATA-v1");
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64Url(parts[1]), additionalData }, key, fromBase64Url(parts[2]));
+  return JSON.parse(decoder.decode(plain));
+}
+
 function randomUnbiasedIndex(max) {
   const limit = Math.floor(256 / max) * max;
   let byte;
