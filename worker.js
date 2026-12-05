@@ -56,7 +56,7 @@ const hash=async s=>hex(await crypto.subtle.digest("SHA-256",new TextEncoder().e
 const token=()=>{let b=new Uint8Array(32);crypto.getRandomValues(b);return hex(b)};
 const cfg=await env.DB.prepare("SELECT password_hash FROM admin_config WHERE id=1").first();
 const session=async()=>{let c=request.headers.get("Cookie")||"",a=c.match(/(?:^|; )rh_session=([a-f0-9]+)/);if(!a)return false;let r=await env.DB.prepare("SELECT expires_at FROM admin_sessions WHERE token_hash=?").bind(await hash(a[1])).first();return !!r&&r.expires_at>Date.now()};
-const revokeOtherAdminSessions=async()=>{const c=request.headers.get("Cookie")||"",a=c.match(/(?:^|; )rh_session=([a-f0-9]+)/);if(!a)return false;const currentHash=await hash(a[1]);await env.DB.prepare("DELETE FROM admin_sessions WHERE token_hash<>?").bind(currentHash).run();return true};
+const revokeAllAdminSessions=async()=>{await env.DB.prepare("DELETE FROM admin_sessions").run();return true};
 
 const ensureTrustedDevice=async()=>{const cookies=request.headers.get("Cookie")||"",match=cookies.match(/(?:^|; )rh_device=([a-f0-9]{64})/),provided=match?.[1],providedHash=provided?await hash(provided):"",existing=providedHash?await env.DB.prepare("SELECT id FROM trusted_devices WHERE token_hash=? AND revoked=0").bind(providedHash).first():null,now=Date.now();if(existing){await env.DB.prepare("UPDATE trusted_devices SET last_ip=?,last_seen=?,label=?,last_city=?,last_region=?,last_country=? WHERE id=?").bind(clientIP,now,clientUA,clientGeo.city,clientGeo.region,clientGeo.country,existing.id).run();return null}const fresh=token(),id=crypto.randomUUID();await env.DB.prepare("INSERT INTO trusted_devices(id,token_hash,label,first_ip,last_ip,first_seen,last_seen,revoked,first_city,last_city,first_region,last_region,first_country,last_country) VALUES(?,?,?,?,?,?,?,0,?,?,?,?,?,?)").bind(id,await hash(fresh),clientUA,clientIP,clientIP,now,now,clientGeo.city,clientGeo.city,clientGeo.region,clientGeo.region,clientGeo.country,clientGeo.country).run();await recordSecurityEvent("trusted_device_enrolled","info","/api/admin/status","تم تسجيل هذا المتصفح كجهاز موثوق بعد التحقق من جلسة الإدارة الحالية");return "rh_device="+fresh+"; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=31536000"};
 const clientIP=request.headers.get("CF-Connecting-IP")||"unknown",clientUA=(request.headers.get("User-Agent")||"unknown").slice(0,240),cf=request.cf||{},geoName=v=>({"Cairo":"القاهرة","Giza":"الجيزة","6th of October City":"مدينة 6 أكتوبر","6th of October":"مدينة 6 أكتوبر","Sheikh Zayed City":"الشيخ زايد","New Cairo":"القاهرة الجديدة","Nasr City":"مدينة نصر","Maadi":"المعادي","Dokki":"الدقي","Mohandessin":"المهندسين","Obour City":"العبور","Shorouk City":"الشروق","Badr City":"بدر"}[String(v||"")]||String(v||"").slice(0,80)),clientGeo={city:geoName(cf.city||cf.region||cf.regionCode||""),region:geoName(cf.city?(cf.region||cf.regionCode||""):""),country:String(cf.country||"").slice(0,80)};
@@ -149,7 +149,7 @@ if(p==="/api/admin/mfa/enroll/confirm"&&m==="POST"){
  ];
  const results=await env.DB.batch(statements),activated=Number(results?.[0]?.meta?.changes||0),savedCodes=results.slice(1,1+hashes.length).reduce((n,x)=>n+Number(x.meta?.changes||0),0);
  if(activated!==1||savedCodes!==codes.length)return j({error:"لم يكتمل حفظ إعداد التحقق. لم نعرض أكواد الاسترداد؛ أعد المحاولة أو تواصل مع الدعم."},409);
- await revokeOtherAdminSessions();
+ await revokeAllAdminSessions();
  await recordSecurityEvent("mfa_enabled","high","/api/admin/mfa/enroll/confirm","تم تفعيل المصادقة الثنائية بعد تأكيد رمز التطبيق وحفظ أكواد الاسترداد");
  return j({ok:true,recoveryCodes:codes});
 }
@@ -165,7 +165,7 @@ if(p==="/api/admin/mfa/disable"&&m==="POST"){
  if(!verified.valid)return j({error:"رمز المصادقة الحالي غير صحيح أو سبق استخدامه."},401);
  const update=await env.DB.prepare("UPDATE admin_mfa_config SET enabled=0,secret_ciphertext=NULL,last_totp_counter=?,updated_at=? WHERE id=1 AND enabled=1 AND last_totp_counter<?").bind(verified.counter,now,verified.counter).run();
  if(Number(update.meta?.changes||0)!==1)return j({error:"تعذر إيقاف التحقق؛ أعد المحاولة."},409);
- await revokeOtherAdminSessions();
+ await revokeAllAdminSessions();
  await env.DB.prepare("DELETE FROM admin_mfa_recovery_codes").run();
  await env.DB.prepare("DELETE FROM admin_mfa_enrollments").run();
  await recordSecurityEvent("mfa_disabled","high","/api/admin/mfa/disable","تم إيقاف المصادقة الثنائية بعد التحقق برمز حالي");
