@@ -111,6 +111,8 @@ assert(!listingsAfterDelete.data.items.some(x => x.id === syntheticListingId), "
 await call("/api/admin/logout", { method: "POST", body: {} });
 const afterLogout = await call("/api/admin/security");
 assert(afterLogout.response.status === 401, "logout revokes the synthetic admin session");
+const anonymousCreate = await call("/api/admin/listings", { method: "POST", body: { title: "Unauthorized synthetic listing", location: "L8 isolated lab", status: "draft" }, cookies: false });
+assert(anonymousCreate.response.status === 401, "anonymous admin listing creation is rejected");
 
 await startLogin();
 const replayedTotp = await verify(code);
