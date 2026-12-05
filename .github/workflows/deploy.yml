@@ -9,6 +9,7 @@ on:
       - "worker.js"
       - "translations.mjs"
       - "passwords.js"
+      - "mfa.js"
       - "styles.js"
       - "package.json"
       - "wrangler.toml"
