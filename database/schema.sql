@@ -31,7 +31,7 @@ INSERT INTO admin_role_permissions(role_id,permission_id,allowed) SELECT 'owner'
 INSERT INTO admin_role_permissions(role_id,permission_id,allowed) VALUES
  ('admin','listings.read',1),('admin','listings.create',1),('admin','listings.update',1),('admin','listings.delete',1),
  ('admin','security.read',1),('admin','devices.revoke',1),('admin','sessions.read',1),('admin','sessions.revoke',1),('admin','rbac.read',1),
- ('editor','listings.read',1),('editor','listings.create',1),('editor','listings.update',1),('viewer','listings.read',1);
+ ('editor','listings.read',1),('editor','listings.create',1),('editor','listings.update',1),('editor','sessions.read',1),('editor','sessions.revoke',1),('viewer','listings.read',1),('viewer','sessions.read',1),('viewer','sessions.revoke',1);
 CREATE TRIGGER admin_config_create_owner AFTER INSERT ON admin_config
 BEGIN
  INSERT OR IGNORE INTO admin_users(user_id,username,display_name,role_id,enabled,created_at,updated_at)
