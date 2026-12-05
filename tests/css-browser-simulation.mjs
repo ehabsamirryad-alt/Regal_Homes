@@ -82,13 +82,15 @@ try {
       return {
         themeColor: document.querySelector('meta[name="theme-color"]')?.content,
         brokenAnchors,
+        langBox: langRect && { left: langRect.left, bottom: langRect.bottom, width: langRect.width, height: langRect.height },
+        whatsappBox: whatsappRect && { left: whatsappRect.left, bottom: whatsappRect.bottom, width: whatsappRect.width, height: whatsappRect.height },
         floatingControlsMatch: !!langRect && !!whatsappRect && Math.abs(langRect.width - whatsappRect.width) < 1 && Math.abs(langRect.height - whatsappRect.height) < 1 && Math.abs(langRect.bottom - whatsappRect.bottom) < 1,
         floatingControlsOpposite: !!langRect && !!whatsappRect && langRect.left < innerWidth / 2 && whatsappRect.left > innerWidth / 2
       };
     });
     assert.equal(homeInteractions.themeColor, "#ffffff");
     assert.deepEqual(homeInteractions.brokenAnchors, []);
-    assert.equal(homeInteractions.floatingControlsMatch, true);
+    assert.equal(homeInteractions.floatingControlsMatch, true, JSON.stringify({ engineName, viewport, homeInteractions }));
     assert.equal(homeInteractions.floatingControlsOpposite, true);
     await page.evaluate(() => {
       document.addEventListener("click", e => {
