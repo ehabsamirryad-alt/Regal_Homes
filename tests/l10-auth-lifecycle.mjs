@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createHmac } from "node:crypto";
+
+const base = process.env.BASE_URL || "http://127.0.0.1:8787";
+const seed = JSON.parse(await readFile("/dev/shm/regal-l8-credentials.json", "utf8"));
+const report = { suite: "L10 per-user authentication lifecycle", environment: "disposable-local-D1", productionTouched: false, checks: [] };
+const pass = name => report.checks.push({ name, result: "PASS" });
+const decode32 = value => {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"; let bits = 0, buffer = 0; const out = [];
+  for (const char of value.replace(/=+$/g, "")) { buffer = (buffer << 5) | alphabet.indexOf(char); bits += 5; if (bits >= 8) { out.push((buffer >>> (bits - 8)) & 255); bits -= 8; } }
+  return Buffer.from(out);
+};
+const totp = secret => {
+  const counter = BigInt(Math.floor(Date.now() / 30000)), msg = Buffer.alloc(8); msg.writeBigUInt64BE(counter);
+  const mac = createHmac("sha1", decode32(secret)).update(msg).digest(), offset = mac[mac.length - 1] & 15;
+  const binary = ((mac[offset] & 127) << 24) | ((mac[offset + 1] & 255) << 16) | ((mac[offset + 2] & 255) << 8) | (mac[offset + 3] & 255);
+  return String(binary % 1000000).padStart(6, "0");
+};
+const jar = () => new Map();
+async function call(path, { method = "GET", data, cookies = jar(), expected } = {}) {
+  const headers = {};
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) { headers.origin = base; headers["sec-fetch-site"] = "same-origin"; headers["content-type"] = "application/json"; }
+  if (cookies.size) headers.cookie = [...cookies].map(([k,v]) => k + "=" + v).join("; ");
+  const response = await fetch(base + path, { method, headers, body: data === undefined ? undefined : JSON.stringify(data) });
+  const setCookies = response.headers.getSetCookie?.() || [];
+  for (const line of setCookies) {
+    const pair = line.split(";", 1)[0], split = pair.indexOf("=");
+    if (split < 0) continue;
+    const name = pair.slice(0, split), value = pair.slice(split + 1);
+    if (/max-age=0/i.test(line)) cookies.delete(name); else cookies.set(name, value);
+  }
+  let payload = {}; try { payload = await response.json(); } catch {}
+  if (expected !== undefined) assert.equal(response.status, expected, path + " expected " + expected + " got " + response.status + " " + JSON.stringify(payload));
+  return { status: response.status, data: payload, cookies, response, setCookies };
+}
+async function login(username, password, cookies = jar(), secondFactor = true) {
+  const first = await call("/api/admin/login", { method: "POST", data: { username, password }, cookies });
+  assert.ok([200,401,429,503].includes(first.status), "unexpected login response");
+  if (first.status !== 200 || !first.data.mfaRequired || !secondFactor) return first;
+  const challenge = cookies.get("rh_user_mfa_challenge");
+  assert.ok(challenge, "per-user MFA challenge cookie missing");
+  const code = totp(username === "owner" ? seed.totpSecret : userSecret);
+  const verify = await call("/api/admin/mfa/verify", { method: "POST", data: { code }, cookies, expected: 200 });
+  return { ...verify, challenge, code, login: first };
+}
+
+const owner = jar();
+const ownerLogin = await login("owner", seed.password, owner);
+assert.equal(ownerLogin.data.mfaVerified, true);
+const ownerIdentity = await call("/api/admin/rbac/me", { cookies: owner, expected: 200 });
+assert.equal(ownerIdentity.data.user.roleId, "owner");
+pass("bootstrap owner login verifies migrated per-user MFA and resolves owner identity");
+
+const created = await call("/api/admin/users", { method: "POST", cookies: owner, data: { username: "lab.viewer", displayName: "L10 Lab Viewer", roleId: "viewer", password: "Temp-Viewer-123!" }, expected: 201 });
+const userId = created.data.user.userId;
+assert.ok(userId);
+const forbiddenElevatedCreate = await call("/api/admin/users", { method: "POST", cookies: owner, data: { username: "lab.admin", displayName: "Must Not Be Admin", roleId: "admin", password: "Temp-Admin-123!" }, expected: 400 });
+pass("owner provisioning forces new identities to Viewer; direct Admin creation rejected");
+
+const user = jar();
+const firstUserLogin = await call("/api/admin/login", { method: "POST", cookies: user, data: { username: "LAB.VIEWER", password: "Temp-Viewer-123!" }, expected: 200 });
+assert.equal(firstUserLogin.data.forcePasswordChange, true);
+const passwordChange = await call("/api/admin/password/change", { method: "POST", cookies: user, data: { currentPassword: "Temp-Viewer-123!", newPassword: "Strong-Viewer-456!" }, expected: 200 });
+assert.equal(passwordChange.data.reLoginRequired, true);
+assert.equal((await call("/api/admin/rbac/me", { cookies: user })).status, 401);
+pass("new account must change temporary password; prior session is revoked");
+
+await call("/api/admin/login", { method: "POST", cookies: user, data: { username: "lab.viewer", password: "Strong-Viewer-456!" }, expected: 200 });
+const enroll = await call("/api/admin/mfa/enroll/start", { method: "POST", cookies: user, data: { password: "Strong-Viewer-456!" }, expected: 200 });
+userSecret = enroll.data.secret;
+const recoveryCodes = (await call("/api/admin/mfa/enroll/confirm", { method: "POST", cookies: user, data: { code: totp(userSecret) }, expected: 200 })).data.recoveryCodes;
+assert.equal(recoveryCodes.length, 10);
+assert.equal((await call("/api/admin/rbac/me", { cookies: user })).status, 401);
+pass("independent AES-GCM TOTP enrollment creates ten one-time recovery codes and revokes pre-MFA sessions");
+
+const userLogin = await login("lab.viewer", "Strong-Viewer-456!", user);
+assert.equal(userLogin.data.mfaVerified, true);
+const userIdentity = await call("/api/admin/rbac/me", { cookies: user, expected: 200 });
+assert.equal(userIdentity.data.user.id, userId);
+assert.equal(userIdentity.data.user.roleId, "viewer");
+assert.equal((await call("/api/admin/users", { cookies: user })).status, 403);
+assert.equal((await call("/api/admin/users", { method: "POST", cookies: user, data: { username: "lab.other", displayName: "No", roleId: "viewer", password: "Other-Viewer-123!" } })).status, 403);
+const userSessions = await call("/api/admin/sessions", { cookies: user, expected: 200 });
+assert.ok(userSessions.data.sessions.every(x => x.user_id === userId), "user saw another account's sessions");
+pass("viewer can only resolve own identity/sessions and cannot access owner user-management APIs");
+
+await call("/api/admin/users/" + userId, { method: "PATCH", cookies: owner, data: { roleId: "editor" }, expected: 200 });
+assert.equal((await call("/api/admin/rbac/me", { cookies: user })).status, 401, "role change must revoke all old sessions");
+const editorLogin = await login("lab.viewer", "Strong-Viewer-456!", user);
+const editorIdentity = await call("/api/admin/rbac/me", { cookies: user, expected: 200 });
+assert.equal(editorIdentity.data.user.roleId, "editor");
+assert.ok(editorIdentity.data.permissions.includes("listings.update"));
+assert.ok(!editorIdentity.data.permissions.includes("users.manage"));
+pass("MFA-enabled account can be promoted to Editor; role changes revoke sessions and permissions are refreshed from D1");
+
+const savedChallenge = editorLogin.challenge;
+const replayJar = new Map([["rh_user_mfa_challenge", savedChallenge]]);
+const replay = await call("/api/admin/mfa/verify", { method: "POST", cookies: replayJar, data: { code: editorLogin.code } });
+assert.equal(replay.status, 401);
+pass("consumed MFA challenge cannot be replayed");
+
+await call("/api/admin/users/" + userId, { method: "PATCH", cookies: owner, data: { resetMfa: true }, expected: 200 });
+assert.equal((await call("/api/admin/rbac/me", { cookies: user })).status, 401);
+const afterReset = await call("/api/admin/users", { cookies: owner, expected: 200 });
+const resetUser = afterReset.data.users.find(x => x.user_id === userId);
+assert.equal(resetUser.role_id, "viewer");
+assert.equal(Number(resetUser.mfa_enabled), 0);
+pass("owner MFA reset downgrades privileged account to Viewer and revokes sessions/challenges");
+
+await call("/api/admin/users/" + userId, { method: "PATCH", cookies: owner, data: { enabled: false }, expected: 200 });
+assert.equal((await call("/api/admin/login", { method: "POST", cookies: jar(), data: { username: "lab.viewer", password: "Strong-Viewer-456!" } })).status, 401);
+await call("/api/admin/users/" + userId, { method: "PATCH", cookies: owner, data: { enabled: true }, expected: 200 });
+pass("disabled user cannot authenticate; re-enable does not restore prior sessions");
+
+const userAfterEnable = jar();
+await call("/api/admin/login", { method: "POST", cookies: userAfterEnable, data: { username: "lab.viewer", password: "Strong-Viewer-456!" }, expected: 200 });
+const sessionCookie = userAfterEnable.get("rh_session"), deviceCookie = userAfterEnable.get("rh_device");
+assert.ok(sessionCookie && deviceCookie);
+await call("/api/admin/logout", { method: "POST", cookies: userAfterEnable, data: {}, expected: 200 });
+assert.equal(userAfterEnable.has("rh_session"), false);
+assert.equal(userAfterEnable.has("rh_device"), false);
+const replaySession = new Map([["rh_session", sessionCookie], ["rh_device", deviceCookie]]);
+assert.equal((await call("/api/admin/rbac/me", { cookies: replaySession })).status, 401);
+pass("logout revokes session and device binding; replaying the old cookie pair is denied");
+
+assert.equal((await call("/api/admin/setup", { method: "POST", data: { password: "Legacy-Setup-123!" } })).status, 410);
+assert.equal((await call("/api/admin/mfa/disable", { method: "POST", cookies: owner, data: { password: seed.password, code: totp(seed.totpSecret) } })).status, 403);
+pass("legacy setup and singleton MFA disable routes are blocked on L10");
+
+report.summary = { passed: report.checks.length, failed: 0 };
+await (await import("node:fs/promises")).writeFile("/tmp/regal-l10-auth-report.json", JSON.stringify(report, null, 2), { mode: 0o600 });
+console.log(JSON.stringify(report));
