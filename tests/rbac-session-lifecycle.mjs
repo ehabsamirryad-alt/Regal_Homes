@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { totpAt } from "../mfa.js";
 const base = process.env.BASE_URL || "http://127.0.0.1:8787";
 if (!/^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(base)) throw new Error("RBAC lifecycle test is loopback-only");
@@ -65,4 +65,5 @@ assert.equal(logout.response.status, 200, "logout revokes the current session");
 const stale = await call("/api/admin/rbac/me");
 assert.equal(stale.response.status, 401, "revoked session cannot reuse its old cookie");
 const report = { suite: "RBAC/session lifecycle", passed: 32, failed: 0, productionTouched: false, target: "loopback-only synthetic admin" };
+await writeFile("/tmp/regal-rbac-report.json", JSON.stringify(report, null, 2), { mode: 0o600 });
 console.log(JSON.stringify(report, null, 2));
