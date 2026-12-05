@@ -115,6 +115,10 @@ jobs:
         run: node tests/security-lab-fuzz.mjs
       - name: L8/L9 synthetic admin, MFA lifecycle, recovery, device revocation and attack-chain suite
         run: node tests/security-lab-l8.mjs
+      - name: RBAC source guard tests
+        run: node --test tests/rbac-static.test.mjs
+      - name: RBAC and independent session revocation lifecycle
+        run: node tests/rbac-session-lifecycle.mjs
       - name: Stop isolated Worker
         if: always()
         shell: bash
