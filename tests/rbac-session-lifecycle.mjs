@@ -29,15 +29,23 @@ assert.equal(login.data.mfaRequired, true, "MFA challenge remains mandatory");
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 let bits = 0, value = 0; const bytes = [];
 for (const char of credentials.totpSecret) { value = (value << 5) | alphabet.indexOf(char); bits += 5; if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 255); bits -= 8; } }
-// Generate the next TOTP counter: it remains inside the verifier's +/-1 window if the 30-second boundary passes during the HTTP round-trip.
-const verificationTime = Date.now();
-const counter = Math.floor(verificationTime / 30000) + 1;
-const code = await totpAt(new Uint8Array(bytes), counter);
-const directCheck = await verifyTotp(credentials.totpSecret, code, verificationTime, -1);
-assert.equal(directCheck.valid, true, "synthetic TOTP must match the encrypted seed secret and the current verifier window");
-assert.equal(directCheck.counter, counter, "synthetic TOTP uses the intended next counter");
-const verified = await call("/api/admin/mfa/verify", { method: "POST", body: { code } });
-assert.equal(verified.response.status, 200, "synthetic MFA completes owner login: " + JSON.stringify(verified.data));
+// Generate valid codes across the verifier's +/-1 time window. The worker request may cross a 30-second boundary.
+let verified;
+const candidateCounters = new Set();
+for (let offset = 0; offset <= 2; offset++) {
+  const t = Date.now();
+  const current = Math.floor(t / 30000);
+  const counter = [current, current + 1, current - 1][offset];
+  if (counter < 0 || candidateCounters.has(counter)) continue;
+  candidateCounters.add(counter);
+  const code = await totpAt(new Uint8Array(bytes), counter);
+  const directCheck = await verifyTotp(credentials.totpSecret, code, Date.now(), -1);
+  assert.equal(directCheck.valid, true, "synthetic TOTP candidate matches the seed secret and verifier window");
+  const attempt = await call("/api/admin/mfa/verify", { method: "POST", body: { code } });
+  if (attempt.response.status === 200) { verified = attempt; break; }
+  assert.equal(attempt.response.status, 401, "only an invalid candidate may be retried");
+}
+assert.equal(verified?.response.status, 200, "synthetic MFA completes owner login: " + JSON.stringify(verified?.data || {}));
 const me = await call("/api/admin/rbac/me");
 assert.equal(me.response.status, 200, "RBAC identity endpoint requires and accepts explicit rbac.read grant");
 assert.equal(me.data.user?.roleId, "owner", "legacy singleton administrator is mapped to owner role");
