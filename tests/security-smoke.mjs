@@ -4,9 +4,9 @@
 const base=(process.env.BASE_URL||"http://127.0.0.1:8787").replace(/\/$/,"");
 const level=Math.max(1,Math.min(5,Number(process.env.SECURITY_LEVEL||1)));
 const target=new URL(base);
-if(level>1 && (target.hostname==="www.regalhomes.workers.dev" || target.hostname==="regalhomes.workers.dev" || target.hostname==="regalhomesegypt.com" || target.hostname==="www.regalhomesegypt.com")) {
- throw new Error("Security levels 2-5 send deliberate unauthorized probes. Production target blocked; use an isolated local/staging Worker.");
-}
+const productionHost=["www.regalhomes.workers.dev","regalhomes.workers.dev","regalhomesegypt.com","www.regalhomesegypt.com"].includes(target.hostname);
+if(productionHost&&level>2)throw new Error("Security levels 3-5 are reserved for isolated local/staging Workers.");
+if(productionHost&&level>1&&(!process.env.ACTIONS_ID_TOKEN_REQUEST_URL||!process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN))throw new Error("Production L2 checks require a signed GitHub Actions OIDC identity.");
 const targetIsProduction=["www.regalhomes.workers.dev","regalhomes.workers.dev","regalhomesegypt.com","www.regalhomesegypt.com"].includes(target.hostname);
 async function getSecurityTestToken(){
  if(!targetIsProduction)return null;
