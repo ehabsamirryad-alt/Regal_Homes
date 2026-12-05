@@ -65,6 +65,10 @@ if (!restore.includes("/dev/shm/regal-homes-d1.sql.enc") ||
     !restore.includes("rm -f /dev/shm/regal-homes-restore.sql")) {
   failures.push("restore drill must use and clean up RAM-backed plaintext temporary storage");
 }
+const prChecks = await readFile(".github/workflows/security-pr-checks.yml", "utf8");
+if (!prChecks.includes("gitleaks git . --redact") || !prChecks.includes("gitleaks/v8@v8.30.1")) {
+  failures.push("PR security checks must scan full Git history with pinned, redacted Gitleaks output");
+}
 const deploy = await readFile(".github/workflows/deploy.yml", "utf8");
 const wrangler = await readFile("wrangler.toml", "utf8");
 if (!wrangler.includes('migrations_dir = "database/migrations"')) {
