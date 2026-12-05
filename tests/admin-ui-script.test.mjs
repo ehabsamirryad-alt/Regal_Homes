@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const source = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
-const match = source.match(/const ADMIN = "((?:\\\\.|[^"\\\\])*)";/s);
+const match = source.match(/const ADMIN = "((?:\\.|[^"\\])*)";/s);
 
 test("Admin page string decodes and every inline script parses", () => {
   assert.ok(match, "ADMIN HTML string was not found");
@@ -11,7 +11,9 @@ test("Admin page string decodes and every inline script parses", () => {
   assert.match(html, /id="username"/);
   assert.match(html, /data-admin-panel="users"/);
   assert.match(html, /data-admin-tab="users"/);
-  const scripts = [...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)];
+  const scriptStart = html.indexOf("<script>");
+  const scriptEnd = html.lastIndexOf("</script>");
+  const scripts = scriptStart >= 0 && scriptEnd > scriptStart ? [html.slice(scriptStart + 8, scriptEnd)] : [];
   assert.ok(scripts.length > 0, "no inline admin scripts found");
-  for (const script of scripts) assert.doesNotThrow(() => new Function(script[1]), "admin inline script syntax error");
+  for (const script of scripts) assert.doesNotThrow(() => new Function(script), "admin inline script syntax error");
 });
