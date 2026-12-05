@@ -1,0 +1,70 @@
+name: D1 encrypted backup restore drill (isolated database)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regal-homes-d1-restore-drill
+  cancel-in-progress: false
+
+jobs:
+  isolated-restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Fetch latest encrypted backup from private backup branch
+        run: |
+          set -euo pipefail
+          git fetch origin d1-backups
+          latest="$(git ls-tree -r --name-only origin/d1-backups backups/d1 | sort -r | head -n 1)"
+          test -n "$latest" || { echo "::error::No encrypted backup found on d1-backups."; exit 1; }
+          git show "origin/d1-backups:$latest" > /tmp/regal-homes-d1.sql.enc
+          echo "Encrypted backup selected: $latest"
+      - name: Decrypt and authenticate backup
+        env:
+          D1_BACKUP_ENCRYPTION_KEY: ${{ secrets.D1_BACKUP_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          node scripts/d1-backup-crypto.mjs decrypt /tmp/regal-homes-d1.sql.enc /tmp/regal-homes-restore.sql
+          grep -q "CREATE TABLE" /tmp/regal-homes-restore.sql
+          chmod 600 /tmp/regal-homes-restore.sql
+      - name: Restore into a new isolated D1 database and verify
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: "42eb84cda28788392a3b38a684fd16cb"
+          PRODUCTION_D1_ID: "5822c8df-b109-411d-9832-e8ddfaab24cf"
+          D1_BACKUP_ENCRYPTION_KEY: ${{ secrets.D1_BACKUP_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          name="regal-homes-restore-drill-${GITHUB_RUN_ID}"
+          response="$(curl -fsS -X POST "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/d1/database" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data "$(printf '{"name":"%s"}' "$name")")"
+          DB_ID="$(printf '%s' "$response" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(!x.success||!x.result?.uuid)process.exit(2);process.stdout.write(x.result.uuid)})')"
+          test -n "$DB_ID"
+          cleanup() {
+            curl -fsS -X DELETE "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/d1/database/$DB_ID" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" >/dev/null || true
+            rm -f /tmp/regal-homes-restore.sql /tmp/regal-homes-d1.sql.enc /tmp/wrangler.restore.toml
+          }
+          trap cleanup EXIT
+          cat > /tmp/wrangler.restore.toml <<EOF
+          name = "regal-homes-restore-drill"
+          main = "worker.js"
+          compatibility_date = "2026-12-04"
+          account_id = "$CF_ACCOUNT_ID"
+          [[d1_databases]]
+          binding = "DB"
+          database_name = "$name"
+          database_id = "$DB_ID"
+          EOF
+          npx --yes wrangler@4 d1 execute "$name" --remote --file=/tmp/regal-homes-restore.sql --config=/tmp/wrangler.restore.toml
+          RESTORE_D1_ID="$DB_ID" node scripts/verify-d1-restore.mjs
+          echo "Isolated restore drill passed; temporary D1 database will now be deleted."
