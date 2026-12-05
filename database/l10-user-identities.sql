@@ -102,3 +102,69 @@ WHEN OLD.enabled=1 AND OLD.role_id='owner'
 BEGIN
   SELECT RAISE(ABORT,'cannot delete the last enabled owner');
 END;
+
+-- The bootstrap owner is a fixed principal, not merely whichever account currently has owner role.
+-- No second owner can be created or promoted through any SQL/API path.
+CREATE TRIGGER IF NOT EXISTS admin_users_protect_bootstrap_owner_update
+BEFORE UPDATE OF user_id,username,role_id,enabled ON admin_users
+WHEN OLD.user_id='owner'
+ AND (NEW.user_id<>'owner' OR NEW.username<>'owner' OR NEW.role_id<>'owner' OR NEW.enabled<>1)
+BEGIN
+ SELECT RAISE(ABORT,'bootstrap owner identity and owner role are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_users_block_additional_owner_insert
+BEFORE INSERT ON admin_users
+WHEN NEW.role_id='owner' AND NEW.user_id<>'owner'
+BEGIN
+ SELECT RAISE(ABORT,'only the bootstrap owner may hold the owner role');
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_users_block_owner_promotion
+BEFORE UPDATE OF role_id ON admin_users
+WHEN OLD.user_id<>'owner' AND NEW.role_id='owner'
+BEGIN
+ SELECT RAISE(ABORT,'owner role cannot be assigned to another user');
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_users_block_bootstrap_owner_delete
+BEFORE DELETE ON admin_users
+WHEN OLD.user_id='owner'
+BEGIN
+ SELECT RAISE(ABORT,'bootstrap owner cannot be deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_roles_protect_owner_role_update
+BEFORE UPDATE ON admin_roles
+WHEN OLD.role_id='owner'
+BEGIN
+ SELECT RAISE(ABORT,'owner role definition is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_roles_protect_owner_role_delete
+BEFORE DELETE ON admin_roles
+WHEN OLD.role_id='owner'
+BEGIN
+ SELECT RAISE(ABORT,'owner role cannot be deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_role_permissions_protect_owner_insert
+BEFORE INSERT ON admin_role_permissions
+WHEN NEW.role_id='owner'
+BEGIN
+ SELECT RAISE(ABORT,'owner permissions are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_role_permissions_protect_owner_update
+BEFORE UPDATE ON admin_role_permissions
+WHEN OLD.role_id='owner' OR NEW.role_id='owner'
+BEGIN
+ SELECT RAISE(ABORT,'owner permissions are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_role_permissions_protect_owner_delete
+BEFORE DELETE ON admin_role_permissions
+WHEN OLD.role_id='owner'
+BEGIN
+ SELECT RAISE(ABORT,'owner permissions are immutable');
+END;
