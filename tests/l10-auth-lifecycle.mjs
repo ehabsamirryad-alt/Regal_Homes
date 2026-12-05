@@ -101,7 +101,7 @@ pass("new account must change temporary password; prior session is revoked");
 await call("/api/admin/login", { method: "POST", cookies: user, data: { username: "lab.viewer", password: "Strong-Viewer-456!" }, expected: 200 });
 const enroll = await call("/api/admin/mfa/enroll/start", { method: "POST", cookies: user, data: { password: "Strong-Viewer-456!" }, expected: 200 });
 userSecret = enroll.data.secret;
-// Race two independent requests with the same pending secret and same valid code.
+// Race two independent requests with the same pending secret and same valid code; only one may receive the recovery-code set.
 const enrollmentCode = totp(userSecret, Math.floor(Date.now() / 30000));
 const confirmA = new Map(user), confirmB = new Map(user);
 const enrollmentRace = await Promise.all([
