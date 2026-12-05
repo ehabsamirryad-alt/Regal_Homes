@@ -145,9 +145,10 @@ AFTER INSERT ON admin_config
 BEGIN
  INSERT OR IGNORE INTO admin_users(user_id,username,display_name,role_id,enabled,created_at,updated_at)
  VALUES('owner','owner','REGAL HOMES Owner','owner',1,unixepoch()*1000,unixepoch()*1000);
- INSERT OR IGNORE INTO admin_user_credentials(user_id,password_hash,password_changed_at,force_password_change)
+ INSERT INTO admin_user_credentials(user_id,password_hash,password_changed_at,force_password_change)
  SELECT 'owner',NEW.password_hash,unixepoch()*1000,0
- WHERE EXISTS(SELECT 1 FROM admin_users WHERE user_id='owner' AND enabled=1 AND role_id='owner');
+ WHERE EXISTS(SELECT 1 FROM admin_users WHERE user_id='owner' AND enabled=1 AND role_id='owner')
+ ON CONFLICT(user_id) DO UPDATE SET password_hash=excluded.password_hash,password_changed_at=excluded.password_changed_at,force_password_change=0;
 END;
 CREATE TRIGGER admin_users_protect_last_owner_update
 BEFORE UPDATE OF role_id,enabled ON admin_users
