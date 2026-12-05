@@ -98,7 +98,9 @@ try {
     ownerCredentialAndMfaBackfill: "PASS",
     legacySessionsPreservedAndBackfilled: "PASS",
     recoveryCodeUseStatePreserved: "PASS",
-    bootstrapOwnerImmutability: "PASS",\n    emergencyRollbackSessionRevocation: "PASS",\n    priorWorkerOwnerSessionCompatibility: "PASS",
+    bootstrapOwnerImmutability: "PASS",
+    emergencyRollbackSessionRevocation: "PASS",
+    priorWorkerOwnerSessionCompatibility: "PASS",
     quickCheck: "ok",
     foreignKeyViolations: 0
   }));
