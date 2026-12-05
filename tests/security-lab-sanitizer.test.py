@@ -83,6 +83,9 @@ with tempfile.TemporaryDirectory() as temp:
     assert lab.execute("SELECT role_key FROM admin_users WHERE id=1").fetchone()[0] == "owner"
     assert lab.execute("SELECT COUNT(*) FROM admin_roles").fetchone()[0] == 4
     assert lab.execute("SELECT COUNT(*) FROM admin_role_permissions WHERE role_key='owner'").fetchone()[0] >= 10
+    session_columns = {row[1] for row in lab.execute("PRAGMA table_info(admin_sessions)").fetchall()}
+    assert "metadata_ciphertext" in session_columns
+    assert "ip" not in session_columns and "user_agent" not in session_columns
     assert lab.execute("SELECT COUNT(*) FROM admin_sessions WHERE user_id IS NOT NULL").fetchone()[0] == 0
     assert lab.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='_cf_KV'").fetchone()[0] == 0
     assert lab.execute("PRAGMA quick_check").fetchone()[0] == "ok"
