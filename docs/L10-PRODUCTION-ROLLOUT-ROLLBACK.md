@@ -12,10 +12,8 @@ A read-only D1 schema and count inspection confirmed:
 - The legacy `admin_mfa_config` singleton exists with one row and MFA enabled.
 - The legacy recovery-code table contains 10 rows.
 - `admin_sessions` still has the legacy columns only: `token_hash`, `expires_at`, `mfa_verified`, `device_token_hash`.
-- L10 tables such as `admin_users`, `admin_user_credentials`, and `admin_user_mfa` are not yet installed in production.
+- The live legacy schema contains 16 application tables; L10/RBAC identity tables are absent before migration.
 - Six listings are published.
-- The live legacy schema contains 16 application tables. The pre-L10 `admin_sessions` columns are exactly `token_hash`, `expires_at`, `mfa_verified`, and `device_token_hash`.
-- The L10/RBAC identity tables are absent before migration.
 - The one existing session is MFA-verified, unexpired, and its device-token hash matches an active trusted-device row (counts only; no token material was selected).
 - The production Worker settings expose the required `DB` D1 binding and `MFA_ENCRYPTION_KEY` secret binding. Secret values were not requested or displayed.
 - The current deployed Worker remains the legacy release; the L10 branch has not been deployed.
