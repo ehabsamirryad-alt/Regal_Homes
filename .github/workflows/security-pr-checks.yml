@@ -1,0 +1,57 @@
+name: REGAL HOMES security pull-request checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "worker.js"
+      - "*.js"
+      - "*.mjs"
+      - "tests/**"
+      - "scripts/**"
+      - ".github/workflows/**"
+      - ".github/dependabot.yml"
+      - "SECURITY-LAB.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regal-homes-security-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  read-only-security-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22.12.0"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Validate JavaScript syntax and encrypted-export guard
+        run: |
+          set -euo pipefail
+          node --check worker.js
+          node --check tests/security-lab-l8.mjs
+          node --check tests/seed-security-lab-admin.mjs
+          node --check tests/security-workflow-guard.mjs
+          node tests/security-workflow-guard.mjs
+          node --test tests/mfa.test.mjs
+          python3 tests/security-lab-sanitizer.test.py
+      - name: Run ERROR-severity Semgrep checks
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check semgrep
+          semgrep scan --config auto --severity ERROR --error .
+      - name: Audit workflow structure with zizmor
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check zizmor
+          zizmor --no-exit-codes .github/workflows
