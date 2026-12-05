@@ -44,7 +44,7 @@ jobs:
           node-version: "22.12.0"
       - name: Install current Playwright and browser engines
         run: |
-          npm install --no-save --package-lock=false playwright@latest @axe-core/playwright@latest
+          npm install --no-save --package-lock=false playwright@latest axe-core@latest
           npx playwright install --with-deps chromium firefox webkit
       - name: Run responsive UI, navigation and browser checks
         env:
