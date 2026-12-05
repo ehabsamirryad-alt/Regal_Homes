@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { totpAt } from "../mfa.js";
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 function decodeBase32(input) {
@@ -100,5 +100,7 @@ assert(reusedRecovery.response.status === 401, "reused recovery code rejected");
 
 const finalAnonymous = await call("/api/admin/security", { cookies: false });
 assert(finalAnonymous.response.status === 401, "anonymous access remains denied after authenticated test");
-console.log(JSON.stringify({ level: "L8", passed, failed: failures.length, failures, target: "loopback-only synthetic admin", productionTouched: false }, null, 2));
+const report = { level: "L8", passed, failed: failures.length, failures, target: "loopback-only synthetic admin", productionTouched: false, generatedAt: new Date().toISOString() };
+await writeFile("/tmp/regal-l8-report.json", JSON.stringify(report, null, 2), { mode: 0o600 });
+console.log(JSON.stringify(report, null, 2));
 if (failures.length) process.exit(1);
