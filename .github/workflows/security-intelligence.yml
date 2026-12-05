@@ -116,7 +116,7 @@ jobs:
               ...findings,
               "",
               "Full JSON reports are attached to the workflow run artifacts. No production code was changed."
-            ].join("\\n");
+            ].join("\n");
             const { data: issues } = await github.rest.issues.listForRepo({
               owner: context.repo.owner, repo: context.repo.repo, state: "open", per_page: 100
             });
