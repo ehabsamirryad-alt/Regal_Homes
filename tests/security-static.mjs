@@ -6,7 +6,7 @@ test("MFA TOTP uses six digits and 30-second time steps",/digits: "6"/.test(mfaS
 test("MFA secret encryption uses AES-256-GCM",/name: "AES-GCM"/.test(mfaSource)&&/raw\.length !== 32/.test(mfaSource));
 test("Recovery-code HMAC key is purpose-separated with HKDF",/name: "HKDF"/.test(mfaSource)&&/recovery-code-hmac/.test(mfaSource));
 test("TOTP verification supports replay-counter rejection",/counter <= lastCounter/.test(mfaSource));
-test("Admin listing routes enforce sessions",/if\(p\.startsWith\("\/api\/admin\/listings"\)\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
+test("Admin listing routes enforce sessions and operation-specific permissions",/if\(p\.startsWith\("\/api\/admin\/listings"\)\)\{const listingPermission=/.test(s)&&/if\(!cfg\|\|!\(await session\(\)\)\)/.test(s)&&/hasPermission\(listingPermission\)/.test(s));
 test("Admin security read enforces session",/if\(p==="\/api\/admin\/security"&&m==="GET"\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
 test("Cloudflare AI is not used by security code or admin review endpoints",!/env\.AI|AI\.run|runSecurityAI|\/api\/admin\/security\/review/.test(s)&&/\[ai\][\s\S]*binding\s*=\s*["\x27]AI/.test(readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8")));
 test("Cloudflare AI is isolated to bilingual listing translation",translationSource.includes("@cf/meta/m2m100-1.2b")&&translationSource.includes("env.AI.run")&&translationSource.includes("source_lang")&&translationSource.includes("target_lang")&&!translationSource.includes("MICROSOFT_TRANSLATOR_KEY")&&!translationSource.includes("api.mymemory.translated.net")&&!translationSource.includes("libretranslate.de")&&!/env\.AI|AI\.run/.test(s));
