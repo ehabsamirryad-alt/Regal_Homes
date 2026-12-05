@@ -1,3 +1,4 @@
+# Security lab support: loopback-only L6/L7 probes and sanitized snapshot regression checks.
 name: REGAL HOMES layered security checks
 on:
   pull_request:
