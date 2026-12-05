@@ -46,6 +46,10 @@ test("Delegated accounts start as viewers and can only be elevated after indepen
   assert.match(auth, /\["admin", "editor"\]\.includes\(b\.roleId\).*mfa_enabled/);
   assert.match(auth, /if \(current\.role_id !== "owner"\)/);
   assert.match(auth, /\["viewer", "editor", "admin"\]\.includes\(b\.roleId\)/);
+  assert.match(auth, /\["owner", "admin", "editor"\]\.includes\(row\.role_id\)/);
+  assert.match(auth, /u\.role_id='viewer'/);
+  assert.match(auth, /m\.secret_ciphertext=\?/);
+  assert.match(auth, /revokeSessions === true/);
   assert.match(migration, /admin_users_block_owner_promotion/);
   assert.match(migration, /admin_users_block_additional_owner_insert/);
 });
