@@ -321,12 +321,16 @@ export async function handleL10Auth(request, env, route) {
       if (!pending || Number(pending.expires_at) <= now) return json({ error: "انتهت صلاحية إعداد MFA. ابدأ من جديد." }, 410);
       const b = await body(request), secret = await decryptTotpSecret(pending.secret_ciphertext, env.MFA_ENCRYPTION_KEY), verified = await verifyTotp(secret, String(b.code || ""), now, -1);
       if (!verified.valid) return json({ error: "رمز التحقق غير صحيح." }, 401);
+      // Atomically claim the exact pending enrollment before issuing recovery codes.
+      // Concurrent confirmations must have exactly one winner; otherwise a later request
+      // could replace the recovery set after an earlier response already exposed its codes.
+      const claimed = await env.DB.prepare("DELETE FROM admin_user_mfa_enrollments WHERE user_id=? AND secret_ciphertext=? AND expires_at>?").bind(current.user_id, pending.secret_ciphertext, now).run();
+      if (Number(claimed.meta?.changes || 0) !== 1) return json({ error: "تم تأكيد إعداد MFA بالفعل أو انتهت صلاحيته. ابدأ إعداداً جديداً إذا لزم الأمر." }, 409);
       const codes = createRecoveryCodes(10), hashes = await Promise.all(codes.map(code => hashRecoveryCode(code, env.MFA_ENCRYPTION_KEY)));
       const statements = [
         env.DB.prepare("INSERT INTO admin_user_mfa(user_id,enabled,secret_ciphertext,last_totp_counter,created_at,updated_at) VALUES(?,1,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET enabled=1,secret_ciphertext=excluded.secret_ciphertext,last_totp_counter=excluded.last_totp_counter,updated_at=excluded.updated_at").bind(current.user_id, pending.secret_ciphertext, verified.counter, now, now),
         env.DB.prepare("DELETE FROM admin_user_mfa_recovery_codes WHERE user_id=?").bind(current.user_id),
         ...hashes.map(codeHash => env.DB.prepare("INSERT INTO admin_user_mfa_recovery_codes(user_id,code_hash,created_at,used_at) VALUES(?,?,?,NULL)").bind(current.user_id, codeHash, now)),
-        env.DB.prepare("DELETE FROM admin_user_mfa_enrollments WHERE user_id=?").bind(current.user_id),
         env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL").bind(now, current.user_id)
       ];
       // Mirror the bootstrap owner's active MFA material and one-time recovery hashes for a safe legacy Worker rollback.
