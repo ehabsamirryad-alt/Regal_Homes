@@ -44,7 +44,7 @@ export async function translateText(value, targetLang, fetchImpl = fetch, contac
   const chunks = splitTranslationText(text);
   if (chunks.length > 50) throw new Error("translation_text_too_long");
   const translated = [];
-  for (const chunk of chunks) {
+  const requestChunk = async chunk => {
     const params = new URLSearchParams({ q: chunk, langpair: sourceLang + "|" + targetLang });
     if (contactEmail) params.set("de", contactEmail);
     const response = await fetchImpl("https://api.mymemory.translated.net/get?" + params.toString(), {
@@ -57,7 +57,11 @@ export async function translateText(value, targetLang, fetchImpl = fetch, contac
     if (Number(payload?.responseStatus) !== 200 || typeof payload?.responseData?.translatedText !== "string") {
       throw new Error("translation_provider_rejected_request");
     }
-    translated.push(payload.responseData.translatedText.replace(/<[^>]*>/g, "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ""));
+    return payload.responseData.translatedText.replace(/<[^>]*>/g, "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
+  };
+  for (let index = 0; index < chunks.length; index += 3) {
+    const batch = await Promise.all(chunks.slice(index,index + 3).map(requestChunk));
+    translated.push(...batch);
   }
   return translated.join("");
 }
