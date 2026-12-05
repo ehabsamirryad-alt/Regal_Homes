@@ -295,7 +295,7 @@ WHEN NEW.session_id IS NULL
 BEGIN
   UPDATE admin_sessions
   SET session_id=lower(hex(randomblob(16))),
-      created_at=CASE WHEN COALESCE(NEW.created_at,0)=0 THEN unixepoch()*1000 ELSE NEW.created_at END,
-      last_seen=CASE WHEN COALESCE(NEW.last_seen,0)=0 THEN unixepoch()*1000 ELSE NEW.last_seen END
+      created_at=CASE WHEN CAST(COALESCE(NEW.created_at,0) AS INTEGER)=0 THEN CAST(strftime('%s','now') AS INTEGER)*1000 ELSE NEW.created_at END,
+      last_seen=CASE WHEN CAST(COALESCE(NEW.last_seen,0) AS INTEGER)=0 THEN CAST(strftime('%s','now') AS INTEGER)*1000 ELSE NEW.last_seen END
   WHERE token_hash=NEW.token_hash;
 END;
