@@ -53,6 +53,29 @@ jobs:
           set -euo pipefail
           python -m pip install --disable-pip-version-check semgrep
           semgrep scan --config auto --severity ERROR --error .
+      - name: Inventory all Semgrep findings for the PR report
+        run: |
+          set -euo pipefail
+          semgrep scan --config auto --json --output /tmp/aegis-semgrep-full.json .
+          python3 - <<'PY'
+          import json
+          from collections import Counter
+          data=json.load(open("/tmp/aegis-semgrep-full.json", encoding="utf-8"))
+          counts=Counter(x.get("extra",{}).get("severity","UNKNOWN") for x in data.get("results",[]))
+          print(json.dumps({"total":sum(counts.values()),"bySeverity":dict(counts)},ensure_ascii=False))
+          with open(__import__("os").environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as f:
+              f.write("## AEGIS full Semgrep inventory\\n")
+              f.write(f"- Total findings: {sum(counts.values())}\\n")
+              for level,count in sorted(counts.items()): f.write(f"- {level}: {count}\\n")
+          PY
+      - name: Publish full Semgrep evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: aegis-semgrep-full-${{ github.run_id }}
+          path: /tmp/aegis-semgrep-full.json
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Audit workflow structure with zizmor
         run: |
           set -euo pipefail
