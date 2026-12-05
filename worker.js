@@ -25,7 +25,6 @@ async function securityScheduled(env){
   }
   // Minute-level operational assurance. Findings are advisory and never mutate site code or user data.
   const checks=6;
-  await env.DB.prepare("INSERT OR REPLACE INTO admin_settings(setting_key,setting_value) VALUES('sentinel_last_check',?)").bind(String(now)).run();
   await upsertSentinelFinding(env,{fingerprint:"runtime-database-pulse",category:"runtime",severity:"info",title:"فحص قاعدة البيانات يعمل",summary:"نجح اتصال Worker بقاعدة D1 وقراءة مؤشرات التشغيل الأساسية.",recommendation:"استمر في مراجعة تقارير الفحص ومقارنة النتائج دورياً."},now);
   const listingHealth=await env.DB.prepare("SELECT COUNT(*) AS total FROM listings").first();
   if(!listingHealth||!Number.isFinite(Number(listingHealth.total)))throw new Error("sentinel_listing_health_unavailable");
@@ -60,6 +59,7 @@ async function securityScheduled(env){
    const score=Number(item.risk_score||0),severity=score>=15?"high":"medium",detail="اشتباه سلوك آلي محتمل خلال 10 دقائق: درجة المخاطر "+score+"، "+Number(item.event_count||0)+" أحداث، "+Number(item.probes||0)+" محاولات لمسارات غير معروفة و"+Number(item.failures||0)+" محاولات دخول فاشلة، "+Number(item.mfa_failures||0)+" محاولات MFA فاشلة، و"+Number(item.unauthorized_writes||0)+" محاولات تعديل غير مصرح بها. تم تجميعها في حادثة واحدة دون حظر تلقائي.";
    await env.DB.prepare("INSERT INTO security_events(event_type,severity,ip,route,detail,created_at) VALUES('automated_behavior_suspected',?,?,'security-monitor',?,?)").bind(severity,item.ip,detail,now).run();
   }
+  await env.DB.prepare("INSERT OR REPLACE INTO admin_settings(setting_key,setting_value) VALUES('sentinel_last_check',?)").bind(String(now)).run();
  }catch(e){console.error("security_scheduled_failure",e?.name||"Error")}
 }
 let githubOidcJwksCache=null,githubOidcJwksExpires=0;
