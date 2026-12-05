@@ -113,7 +113,7 @@ try {
   // Simulate the prior Worker creating a fresh owner-only session using the original insert columns.
   run(["d1", "execute", dbName, "--local", "--command=INSERT INTO trusted_devices(id,token_hash,label,first_seen,last_seen,revoked) VALUES('rollback-device','ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff','rollback',2,2,0)", "--config=" + config]);
   run(["d1", "execute", dbName, "--local", "--command=INSERT INTO admin_sessions(token_hash,expires_at,mfa_verified,device_token_hash) VALUES('9999999999999999999999999999999999999999999999999999999999999999',9999999999999,1,'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff')", "--config=" + config]);
-  const legacySession = query("SELECT user_id,session_id,mfa_verified,revoked_at FROM admin_sessions WHERE token_hash='9999999999999999999999999999999999999999999999999999999999999999');
+  const legacySession = query("SELECT user_id,session_id,mfa_verified,revoked_at FROM admin_sessions WHERE token_hash='9999999999999999999999999999999999999999999999999999999999999999'");
   assert.equal(legacySession.length, 1);
   assert.equal(legacySession[0].user_id, "owner");
   assert.ok(typeof legacySession[0].session_id === "string" && legacySession[0].session_id.length === 32, "legacy Worker sessions receive a generated L10 session identifier");
