@@ -126,7 +126,7 @@ export async function handleL10Auth(request, env, route) {
       if (!row || Number(row.expires_at) <= now || row.ip !== ip || Number(row.attempts) >= 5) return json({ error: "انتهت صلاحية التحقق أو تجاوزت المحاولات." }, 401, { "set-cookie": clearCookie("rh_user_mfa_challenge") });
       const b = await body(request), code = String(b.code || "").trim();
       const mfa = await env.DB.prepare("SELECT enabled,secret_ciphertext,last_totp_counter FROM admin_user_mfa WHERE user_id=?").bind(row.user_id).first();
-      const activeUser = await env.DB.prepare("SELECT u.enabled,c.password_hash FROM admin_users u JOIN admin_user_credentials c ON c.user_id=u.user_id WHERE u.user_id=?").bind(row.user_id).first();
+      const activeUser = await env.DB.prepare("SELECT u.enabled,c.password_hash,c.force_password_change FROM admin_users u JOIN admin_user_credentials c ON c.user_id=u.user_id WHERE u.user_id=?").bind(row.user_id).first();
       if (!activeUser || Number(activeUser.enabled) !== 1) return json({ error: "الحساب غير متاح." }, 403, { "set-cookie": clearCookie("rh_user_mfa_challenge") });
       if (!mfa || Number(mfa.enabled) !== 1 || !mfa.secret_ciphertext) return json({ error: "إعداد MFA غير مكتمل." }, 503);
       let verified = false, usedRecovery = false;
@@ -153,7 +153,7 @@ export async function handleL10Auth(request, env, route) {
       if (Number(consumed.meta?.changes || 0) !== 1) return json({ error: "تم استهلاك طلب التحقق بالفعل." }, 409);
       const cookies = await createBoundSession(request, env, row.user_id, true, now);
       await audit(env.DB, row.user_id, "mfa_verify", "success", usedRecovery ? "recovery_code" : "totp", now);
-      return json({ ok: true, mfaVerified: true }, 200, { "set-cookie": cookies });
+      return json({ ok: true, mfaVerified: true, forcePasswordChange: Number(activeUser.force_password_change) === 1 }, 200, { "set-cookie": cookies });
     } catch {
       return json({ error: "تعذر إكمال التحقق الإضافي." }, 503);
     }
@@ -302,7 +302,7 @@ export async function handleL10Auth(request, env, route) {
     if (!current) return json({ error: "يجب تسجيل الدخول" }, 401);
     const row = await env.DB.prepare("SELECT enabled FROM admin_user_mfa WHERE user_id=?").bind(current.user_id).first();
     const count = await env.DB.prepare("SELECT COUNT(*) AS remaining FROM admin_user_mfa_recovery_codes WHERE user_id=? AND used_at IS NULL").bind(current.user_id).first();
-    return json({ available: true, enabled: Number(row?.enabled) === 1, recoveryCodesRemaining: Number(count?.remaining || 0) });
+    return json({ available: true, setupAvailable: !!env.MFA_ENCRYPTION_KEY, enabled: Number(row?.enabled) === 1, recoveryCodesRemaining: Number(count?.remaining || 0) });
   }
   return null;
 }
