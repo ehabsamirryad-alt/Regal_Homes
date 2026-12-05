@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as temp:
       CREATE TABLE admin_config(id INTEGER PRIMARY KEY, password_hash TEXT NOT NULL);
       CREATE TABLE listings(id TEXT PRIMARY KEY, title TEXT NOT NULL);
       CREATE TABLE listing_translations(listing_id TEXT, target_lang TEXT, title TEXT);
-      CREATE TABLE admin_sessions(token_hash TEXT, device_token_hash TEXT);
+      CREATE TABLE admin_sessions(token_hash TEXT);
       CREATE TABLE trusted_devices(token_hash TEXT, label TEXT);
       CREATE TABLE admin_mfa_config(id INTEGER, secret_ciphertext TEXT);
       CREATE TABLE admin_mfa_challenges(id INTEGER);
@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory() as temp:
       INSERT INTO admin_config VALUES(1, 'REAL_PRODUCTION_PASSWORD_HASH');
       INSERT INTO listings VALUES('lab-listing-1', 'Sample property');
       INSERT INTO listing_translations VALUES('lab-listing-1', 'ar', 'عقار تجريبي');
-      INSERT INTO admin_sessions VALUES('REAL_SESSION_TOKEN_HASH', 'REAL_DEVICE_TOKEN_HASH');
+      INSERT INTO admin_sessions VALUES('REAL_SESSION_TOKEN_HASH');
       INSERT INTO trusted_devices VALUES('REAL_DEVICE_TOKEN_HASH', 'Chrome Android');
       INSERT INTO admin_mfa_config VALUES(1, 'REAL_ENCRYPTED_MFA_SECRET');
       INSERT INTO admin_mfa_challenges VALUES(1);
@@ -77,6 +77,9 @@ with tempfile.TemporaryDirectory() as temp:
     ]
     for table in sensitive:
         assert lab.execute('SELECT COUNT(*) FROM "' + table + '"').fetchone()[0] == 0, table
+    session_columns = {row[1] for row in lab.execute("PRAGMA table_info(admin_sessions)")}
+    assert "device_token_hash" in session_columns
+    assert lab.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_admin_sessions_device'").fetchone()[0] == 1
     assert lab.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='_cf_KV'").fetchone()[0] == 0
     assert lab.execute("PRAGMA quick_check").fetchone()[0] == "ok"
     lab.close()
