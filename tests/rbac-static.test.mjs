@@ -43,8 +43,8 @@ test("Migration adds independent session metadata without storing bearer tokens"
 });
 
 test("REGAL SENTINEL exposes a separate protected admin dashboard and read API", () => {
-  assert.match(worker, /data-admin-tab=\\\\\"sentinel\\\\\"/);
-  assert.match(worker, /data-admin-panel=\\\\\"sentinel\\\\\"/);
+  assert.ok(worker.includes('data-admin-tab=\\\"sentinel\\\"'));
+  assert.ok(worker.includes('data-admin-panel=\\\"sentinel\\\"'));
   assert.match(worker, /if\(p===\"\\/api\\/admin\\/sentinel\"&&m===\"GET\"\)[\s\S]*?hasPermission\(\"sentinel.read\"\)/);
   assert.match(worker, /if\(p===\"\\/api\\/admin\\/sentinel\\/resolve\"&&m===\"POST\"\)[\s\S]*?current.role_id!==\"owner\"/);
 });
