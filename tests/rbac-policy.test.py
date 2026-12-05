@@ -67,3 +67,61 @@ db.execute(sentinel_upsert, ("test-fingerprint", "runtime", "medium", "Synthetic
 row = db.execute("SELECT state,occurrences,severity,first_seen,last_seen FROM sentinel_activity WHERE fingerprint='test-fingerprint'").fetchone()
 assert row == ("open", 2, "medium", 1000, 2000), row
 print("PASS REGAL SENTINEL deduplication, recurrence reopening and finding history")
+
+
+# L10: per-user credential/MFA migration is additive, re-runnable, and protects the final owner.
+l10_db = sqlite3.connect(":memory:")
+l10_db.executescript(schema)
+l10_db.executescript("""
+CREATE TABLE admin_mfa_config (
+ id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0,
+ secret_ciphertext TEXT, last_totp_counter INTEGER NOT NULL DEFAULT -1,
+ created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE admin_mfa_recovery_codes (
+ code_hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL, used_at INTEGER
+);
+""")
+l10_db.execute("INSERT INTO admin_config(id,password_hash) VALUES(1,?)", ("owner-pbkdf2-hash",))
+l10_db.execute(
+    "INSERT INTO admin_mfa_config(id,enabled,secret_ciphertext,last_totp_counter,created_at,updated_at) VALUES(1,1,? ,7,100,200)",
+    ("v1.encrypted-owner-secret",),
+)
+l10_db.execute(
+    "INSERT INTO admin_mfa_recovery_codes(code_hash,created_at,used_at) VALUES(?,?,NULL)",
+    ("owner-recovery-hmac", 150),
+)
+l10_migration = Path("database/l10-user-identities.sql").read_text(encoding="utf-8")
+l10_db.executescript(l10_migration)
+l10_db.executescript(l10_migration)
+assert l10_db.execute(
+    "SELECT password_hash FROM admin_user_credentials WHERE user_id='owner'"
+).fetchone() == ("owner-pbkdf2-hash",)
+assert l10_db.execute(
+    "SELECT enabled,secret_ciphertext,last_totp_counter FROM admin_user_mfa WHERE user_id='owner'"
+).fetchone() == (1, "v1.encrypted-owner-secret", 7)
+assert l10_db.execute(
+    "SELECT code_hash FROM admin_user_mfa_recovery_codes WHERE user_id='owner' AND used_at IS NULL"
+).fetchone() == ("owner-recovery-hmac",)
+assert l10_db.execute("SELECT COUNT(*) FROM admin_user_credentials").fetchone()[0] == 1
+try:
+    l10_db.execute("UPDATE admin_users SET enabled=0 WHERE user_id='owner'")
+    raise AssertionError("last enabled owner could be disabled")
+except sqlite3.IntegrityError as error:
+    assert "last enabled owner" in str(error)
+try:
+    l10_db.execute("UPDATE admin_users SET role_id='admin' WHERE user_id='owner'")
+    raise AssertionError("last enabled owner could be demoted")
+except sqlite3.IntegrityError as error:
+    assert "last enabled owner" in str(error)
+l10_db.execute(
+    "INSERT INTO admin_users(user_id,username,display_name,role_id,enabled,created_at,updated_at) VALUES('owner-2','owner2','Second owner','owner',1,300,300)"
+)
+l10_db.execute("UPDATE admin_users SET enabled=0 WHERE user_id='owner'")
+assert l10_db.execute("SELECT COUNT(*) FROM admin_users WHERE role_id='owner' AND enabled=1").fetchone()[0] == 1
+try:
+    l10_db.execute("INSERT INTO admin_users(user_id,username,display_name,role_id,enabled,created_at,updated_at) VALUES('dupe','OWNER2','Duplicate','viewer',1,400,400)")
+    raise AssertionError("case-insensitive duplicate username was accepted")
+except sqlite3.IntegrityError:
+    pass
+print("PASS L10 owner credential/MFA backfill, migration idempotency, username uniqueness and final-owner protection")
