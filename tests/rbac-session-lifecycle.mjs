@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
-import { totpAt } from "../mfa.js";
+import { totpAt, verifyTotp } from "../mfa.js";
 const base = process.env.BASE_URL || "http://127.0.0.1:8787";
 if (!/^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(base)) throw new Error("RBAC lifecycle test is loopback-only");
 const credentials = JSON.parse(await readFile("/dev/shm/regal-l8-credentials.json", "utf8"));
@@ -30,8 +30,12 @@ const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 let bits = 0, value = 0; const bytes = [];
 for (const char of credentials.totpSecret) { value = (value << 5) | alphabet.indexOf(char); bits += 5; if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 255); bits -= 8; } }
 // Generate the next TOTP counter: it remains inside the verifier's +/-1 window if the 30-second boundary passes during the HTTP round-trip.
-const counter = Math.floor(Date.now() / 30000) + 1;
+const verificationTime = Date.now();
+const counter = Math.floor(verificationTime / 30000) + 1;
 const code = await totpAt(new Uint8Array(bytes), counter);
+const directCheck = await verifyTotp(credentials.totpSecret, code, verificationTime, -1);
+assert.equal(directCheck.valid, true, "synthetic TOTP must match the encrypted seed secret and the current verifier window");
+assert.equal(directCheck.counter, counter, "synthetic TOTP uses the intended next counter");
 const verified = await call("/api/admin/mfa/verify", { method: "POST", body: { code } });
 assert.equal(verified.response.status, 200, "synthetic MFA completes owner login: " + JSON.stringify(verified.data));
 const me = await call("/api/admin/rbac/me");
