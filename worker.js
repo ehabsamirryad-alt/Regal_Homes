@@ -91,7 +91,8 @@ const hex=b=>Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,"0")
 const hash=async s=>hex(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
 const token=()=>{let b=new Uint8Array(32);crypto.getRandomValues(b);return hex(b)};
 const cfg=await env.DB.prepare("SELECT password_hash FROM admin_config WHERE id=1").first();
-const currentAdminSession=async()=>{const current=await resolveL10Session(request,env);return current&&!current.restricted?current:null};\nconst session=async()=>!!(await currentAdminSession());
+const currentAdminSession=async()=>{const current=await resolveL10Session(request,env);return current&&!current.restricted?current:null};
+const session=async()=>!!(await currentAdminSession());
 const hasPermission=async(permissionId)=>{const current=await currentAdminSession();if(!current)return false;try{const grant=await env.DB.prepare("SELECT 1 AS allowed FROM admin_role_permissions WHERE role_id=? AND permission_id=? AND allowed=1").bind(current.role_id,permissionId).first();return !!grant}catch(e){return false}};
 const revokeAllAdminSessions=async()=>{await env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE revoked_at IS NULL").bind(Date.now()).run();return true};
 
