@@ -110,3 +110,39 @@ reset = db.execute(rate_sql, ("test-ip", 10000, 5000, 5000)).fetchone()[0]
 assert reset == 1, f"Rate-limit window did not reset: {reset}"
 
 print("MFA/session migration, MFA session gate, rate-limit window, schema constraints and recovery consumption passed.")
+
+# A clean D1 bootstrap must create core tables before their indexes, then add MFA.
+schema_sql = Path("database/schema.sql").read_text(encoding="utf-8")
+bootstrap = sqlite3.connect(":memory:")
+bootstrap.executescript(schema_sql)
+bootstrap.executescript(migration)
+bootstrap_tables = {
+    row[0] for row in bootstrap.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+    )
+}
+expected_bootstrap_tables = {
+    "admin_config", "admin_login_attempts", "admin_sessions", "admin_settings",
+    "api_rate_limits", "listing_translations", "listings", "login_attempts",
+    "public_page_visits", "security_ai_reports", "security_events", "trusted_devices",
+    "admin_mfa_config", "admin_mfa_enrollments", "admin_mfa_recovery_codes",
+    "admin_mfa_challenges",
+}
+assert bootstrap_tables == expected_bootstrap_tables, (
+    f"Fresh schema bootstrap is incomplete: {sorted(expected_bootstrap_tables - bootstrap_tables)}"
+)
+bootstrap_indexes = {
+    row[0] for row in bootstrap.execute(
+        "SELECT name FROM sqlite_master WHERE type='index' AND name NOT LIKE 'sqlite_%'"
+    )
+}
+expected_indexes = {
+    "idx_public_page_visits_device", "idx_public_page_visits_time",
+    "idx_security_events_created", "idx_trusted_devices_seen",
+    "listings_created_idx", "listings_public_idx",
+    "idx_admin_mfa_challenges_expiry", "idx_admin_mfa_recovery_unused",
+}
+assert bootstrap_indexes == expected_indexes, (
+    f"Fresh schema indexes are incomplete: {sorted(expected_indexes - bootstrap_indexes)}"
+)
+bootstrap.close()
