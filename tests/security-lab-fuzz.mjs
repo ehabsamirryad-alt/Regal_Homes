@@ -6,7 +6,7 @@ if (!["127.0.0.1", "localhost", "::1"].includes(target.hostname)) {
 }
 const failures = [];
 let passed = 0;
-async function probe(name, path, allowed = [200, 400, 401, 403, 404, 405]) {
+async function probe(name, path, allowed = [200, 400, 401, 403, 404, 405], checkReflection = false) {
   try {
     const response = await fetch(base + path, {
       method: "GET",
@@ -44,7 +44,7 @@ const payloads = [
 const l6 = [];
 for (let i = 0; i < payloads.length; i++) {
   l6.push(await probe("L6 input corpus " + i,
-    "/api/listings?q=" + encodeURIComponent(payloads[i]) + "&limit=1", [200, 400]));
+    "/api/listings?q=" + encodeURIComponent(payloads[i]) + "&limit=1", [200, 400], true));
 }
 console.log(JSON.stringify({ level: 6, probes: l6.length, passed: l6.filter(x => x.ok).length }, null, 2));
 
