@@ -166,6 +166,9 @@ try {
     assert.equal(await adminPage.locator("#listingItemsSection").evaluate(el => el.hidden), false);
     assert.equal(await adminPage.locator("#listingFormSection").evaluate(el => el.hidden), true);
     if (engineName === "chromium") await adminPage.screenshot({ path: screenshotDir + "/admin-listings-" + viewport.width + "x" + viewport.height + ".png", fullPage: true });
+    await adminPage.locator('[data-admin-tab="account"]').first().click();
+    assert.equal(await adminPage.locator('[data-admin-panel="account"]').evaluate(el => el.hidden), false);
+    if (engineName === "chromium") await adminPage.screenshot({ path: screenshotDir + "/admin-account-" + viewport.width + "x" + viewport.height + ".png", fullPage: true });
     console.log(JSON.stringify({ status: "passed", engine: engineName, viewport: viewport.width + "x" + viewport.height, admin: adminStyles, navigation: "passed" }));
     await adminPage.close();
   }
