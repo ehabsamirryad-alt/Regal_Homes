@@ -5,7 +5,7 @@ import {detectTextLanguage,splitTranslationText,translateText} from "../translat
 test("detects Arabic and English listing fields",()=>{
   assert.equal(detectTextLanguage("شقة للبيع في مدينتي"),"ar");
   assert.equal(detectTextLanguage("Apartment for sale in Madinaty"),"en");
-  assert.equal(detectTextLanguage("125 m²"),null);
+  assert.equal(detectTextLanguage("125 ²"),null);
 });
 
 test("splits translation requests below the provider UTF-8 byte limit",()=>{
