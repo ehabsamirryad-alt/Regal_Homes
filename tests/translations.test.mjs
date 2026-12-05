@@ -37,11 +37,11 @@ test("does not call a provider when a field is already in the requested language
   assert.equal(called,false);
 });
 
-test("falls back to LibreTranslate when MyMemory blocks the Worker request",async()=>{const calls=[];const fakeFetch=async(url,options)=>{calls.push({url,options});if(url.includes("mymemory.translated.net"))return {ok:false,status:403};return {ok:true,json:async()=>({translatedText:"شقة للبيع في مدينتي"})};};const result=await translateText("Apartment for sale in Madinaty","ar",fakeFetch);assert.equal(result,"شقة للبيع في مدينتي");assert.equal(calls.length,2);assert.ok(calls[1].url.includes("translate.argosopentech.com/translate"));assert.equal(JSON.parse(calls[1].options.body).source,"en");assert.equal(JSON.parse(calls[1].options.body).target,"ar");});
+test("falls back to LibreTranslate when MyMemory blocks the Worker request",async()=>{const calls=[];const fakeFetch=async(url,options)=>{calls.push({url,options});if(url.includes("mymemory.translated.net"))return {ok:false,status:403};return {ok:true,json:async()=>({translatedText:"شقة للبيع في مدينتي"})};};const result=await translateText("Apartment for sale in Madinaty","ar",fakeFetch);assert.equal(result,"شقة للبيع في مدينتي");assert.equal(calls.length,2);assert.ok(calls[1].url.includes("libretranslate.de/translate"));assert.equal(JSON.parse(calls[1].options.body).source,"en");assert.equal(JSON.parse(calls[1].options.body).target,"ar");});
 
 test("provider quota and service errors fail safely instead of caching source text as a translation",async()=>{
   await assert.rejects(
-    translateText("شقة للبيع","en",async()=>({ok:true,json:async()=>({responseStatus:429,responseDetails:"quota exceeded"})})),
-    /translation_providers_failed:mymemory_rejected_request:libretranslate_empty_response/
+    translateText("شقة للبيع","en",async url=>url.includes("mymemory.translated.net")?({ok:true,json:async()=>({responseStatus:429,responseDetails:"quota exceeded"})}):url.includes("libretranslate.de")?({ok:false,status:403}):({ok:false,status:503})),
+    /translation_providers_failed:mymemory_rejected_request:libretranslate_http_403\\|libretranslate_http_503/
   );
 });
