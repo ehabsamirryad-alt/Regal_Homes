@@ -217,7 +217,7 @@ assert(sessionAfterFinalLogout.response.status === 401, "final logout revokes th
 
 const finalAnonymous = await call("/api/admin/security", { cookies: false });
 assert(finalAnonymous.response.status === 401, "anonymous access remains denied after authenticated test");
-const report = { level: "L8", passed, failed: failures.length, failures, target: "loopback-only synthetic admin", productionTouched: false, generatedAt: new Date().toISOString() };
+const report = { level: "L9", passed, failed: failures.length, failures, target: "loopback-only synthetic admin", productionTouched: false, generatedAt: new Date().toISOString() };
 await writeFile("/tmp/regal-l8-report.json", JSON.stringify(report, null, 2), { mode: 0o600 });
 console.log(JSON.stringify(report, null, 2));
 if (failures.length) process.exit(1);
