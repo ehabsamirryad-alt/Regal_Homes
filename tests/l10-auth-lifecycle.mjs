@@ -77,6 +77,9 @@ pass("owner provisioning forces new identities to Viewer; direct Admin creation 
 
 const user = jar();
 const firstUserLogin = await call("/api/admin/login", { method: "POST", cookies: user, data: { username: "LAB.VIEWER", password: "Temp-Viewer-123!" }, expected: 200 });
+const earlyMfaEnroll = await call("/api/admin/mfa/enroll/start", { method: "POST", cookies: user, data: { password: "Temp-Viewer-123!" } });
+assert.equal(earlyMfaEnroll.status, 403, "temporary password must be changed before MFA enrollment");
+pass("temporary-password sessions are restricted to password change before MFA enrollment");
 assert.equal(firstUserLogin.data.forcePasswordChange, true);
 const passwordChange = await call("/api/admin/password/change", { method: "POST", cookies: user, data: { currentPassword: "Temp-Viewer-123!", newPassword: "Strong-Viewer-456!" }, expected: 200 });
 assert.equal(passwordChange.data.reLoginRequired, true);
