@@ -24,10 +24,10 @@ expected = {
 }
 assert owner_permissions == expected, owner_permissions
 assert "users.manage" not in admin_permissions
-assert {"listings.read", "listings.create", "listings.update"}.issubset(editor_permissions)
+assert {"listings.read", "listings.create", "listings.update", "sessions.read", "sessions.revoke"}.issubset(editor_permissions)
 assert "listings.delete" not in editor_permissions
 assert "security.read" not in editor_permissions
-assert viewer_permissions == {"listings.read"}, viewer_permissions
+assert viewer_permissions == {"listings.read", "sessions.read", "sessions.revoke"}, viewer_permissions
 
 db.execute(
     "INSERT INTO admin_sessions(token_hash,session_id,user_id,expires_at,mfa_verified,device_token_hash,created_at,last_seen) VALUES(?,?,?,?,?,?,?,?)",
