@@ -12,7 +12,7 @@
 ## AEGIS access control and session operations
 - The AEGIS D1 migration bootstraps the existing administrator as the owner identity and installs four built-in roles: owner, property manager, security analyst, and auditor.
 - Worker routes check explicit role-permission grants server-side. The UI is not the security boundary.
-- Admin sessions receive random non-secret IDs and activity metadata. D1 stores only the SHA-256 session-token hash; session inventory never returns bearer tokens.
+- Admin sessions receive random non-secret IDs and activity metadata. D1 stores only the SHA-256 session-token hash; session inventory never returns bearer tokens. IP and user-agent metadata is AES-256-GCM encrypted with a separate HKDF-derived key before persistence and decrypted only for callers with `sessions.read`.
 - The owner can inspect active sessions, revoke a selected session, revoke other sessions while preserving the current one, and revoke trusted devices.
 - The initial production identity remains the existing owner account. Staff-account creation is deliberately gated until independent per-user MFA enrollment, recovery and offboarding are implemented and tested; the synthetic property-manager identity exists only in isolated tests.
 - The deployment workflow applies pending D1 migrations before Worker code deployment. PR checks exercise the migration on a fresh synthetic-only local D1 database.
