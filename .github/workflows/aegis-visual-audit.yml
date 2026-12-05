@@ -11,6 +11,7 @@ on:
       - "worker.js"
       - "styles.js"
       - "tests/css-browser-simulation.mjs"
+      - "tests/aegis-visual-report.mjs"
       - "tests/security-static.mjs"
       - ".github/workflows/aegis-visual-audit.yml"
   pull_request:
@@ -25,6 +26,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: aegis-visual-audit-${{ github.ref }}
@@ -50,6 +52,34 @@ jobs:
         env:
           AEGIS_SCREENSHOT_DIR: /tmp/aegis-visual
         run: node tests/css-browser-simulation.mjs
+      - name: Compile accessibility findings into actionable report
+        if: always()
+        env:
+          AEGIS_SCREENSHOT_DIR: /tmp/aegis-visual
+        run: node tests/aegis-visual-report.mjs
+      - name: Report visual UX findings on main
+        if: always() && github.ref == 'refs/heads/main'
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
+        with:
+          script: |
+            const fs = require("fs");
+            const path = "/tmp/aegis-visual-report.md";
+            if (!fs.existsSync(path)) { core.warning("No AEGIS visual report was generated."); return; }
+            const body = fs.readFileSync(path, "utf8");
+            const title = "REGAL HOMES AEGIS visual UX findings";
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner, repo: context.repo.repo, state: "open", per_page: 100
+            });
+            const existing = issues.find(i => i.title === title && !i.pull_request);
+            const runUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const fullBody = body + "\n\nEvidence run: " + runUrl + "\nFindings are proposals for human review; no UI or production code is auto-modified.";
+            if (existing) {
+              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: existing.number, body: fullBody });
+            } else if (/Accessibility violations: [1-9]/.test(body)) {
+              await github.rest.issues.create({ owner: context.repo.owner, repo: context.repo.repo, title, body: fullBody });
+            } else {
+              core.info("No accessibility violations; no issue created.");
+            }
       - name: Publish visual evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -58,6 +88,7 @@ jobs:
           path: |
             /tmp/aegis-visual/*.png
             /tmp/aegis-visual/*.json
+            /tmp/aegis-visual-report.md
           if-no-files-found: warn
           retention-days: 14
       - name: Visual audit summary
@@ -69,6 +100,7 @@ jobs:
             echo "- Admin login: desktop and mobile"
             echo "- Admin dashboard, security center, listings and account protection: desktop and mobile"
             echo "- Browser engines: Chromium, Firefox and WebKit"
-            echo "- axe-core WCAG A/AA findings are recorded as JSON evidence for review; they are not silently auto-fixed."
+            echo "- axe-core WCAG A/AA findings are compiled into a human-readable report and recorded as JSON evidence; they are not silently auto-fixed."
+            if [ -f /tmp/aegis-visual-report.md ]; then cat /tmp/aegis-visual-report.md; fi
             echo "- Screenshots and reports use synthetic/static UI evidence; production credentials and production data are not used."
           } >> "$GITHUB_STEP_SUMMARY"
