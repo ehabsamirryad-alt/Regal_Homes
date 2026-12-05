@@ -60,6 +60,22 @@ try {
   assert.equal(Number(sessions[0].created_at), 0);
   assert.equal(query("SELECT COUNT(*) AS n FROM admin_user_mfa_recovery_codes")[0].n, 2);
   assert.equal(query("SELECT COUNT(*) AS n FROM admin_user_mfa_recovery_codes WHERE used_at IS NULL")[0].n, 1);
+
+  run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_config SET password_hash='pbkdf2-sha256$100000$legacy-rotated-salt$legacy-rotated-hash' WHERE id=1", "--config=" + config]);
+  assert.equal(query("SELECT password_hash FROM admin_user_credentials WHERE user_id='owner'")[0].password_hash, "pbkdf2-sha256$100000$legacy-rotated-salt$legacy-rotated-hash", "legacy Owner password change must sync to L10 credentials");
+  run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_mfa_config SET last_totp_counter=123457,updated_at=1700000001000 WHERE id=1", "--config=" + config]);
+  assert.equal(Number(query("SELECT last_totp_counter FROM admin_user_mfa WHERE user_id='owner'")[0].last_totp_counter), 123457, "legacy TOTP counter must sync to L10");
+  run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_mfa_recovery_codes SET used_at=1700000002000 WHERE code_hash='cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'", "--config=" + config]);
+  assert.equal(Number(query("SELECT used_at FROM admin_user_mfa_recovery_codes WHERE user_id='owner' AND code_hash='cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'")[0].used_at), 1700000002000, "legacy recovery-code use must sync to L10");
+  run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_mfa_config SET secret_ciphertext='v1:legacy-rotated-owner-secret',last_totp_counter=-1,updated_at=1700000003000 WHERE id=1", "--config=" + config]);
+  assert.equal(query("SELECT secret_ciphertext FROM admin_user_mfa WHERE user_id='owner'")[0].secret_ciphertext, "v1:legacy-rotated-owner-secret", "legacy MFA re-enrollment must sync encrypted secret to L10");
+  assert.equal(Number(query("SELECT last_totp_counter FROM admin_user_mfa WHERE user_id='owner'")[0].last_totp_counter), -1, "a new legacy MFA secret must reset the replay counter");
+  run(["d1", "execute", dbName, "--local", "--command=DELETE FROM admin_mfa_recovery_codes", "--config=" + config]);
+  run(["d1", "execute", dbName, "--local", "--command=INSERT INTO admin_mfa_recovery_codes(code_hash,created_at,used_at) VALUES('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',1700000003000,NULL),('ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',1700000003000,1700000003001)", "--config=" + config]);
+  assert.equal(query("SELECT COUNT(*) AS n FROM admin_user_mfa_recovery_codes WHERE user_id='owner'")[0].n, 2, "legacy recovery-code rotation must replace the L10 recovery set");
+  assert.equal(query("SELECT COUNT(*) AS n FROM admin_user_mfa_recovery_codes WHERE user_id='owner' AND used_at IS NULL")[0].n, 1);
+  run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_mfa_config SET enabled=0 WHERE id=1", "--config=" + config], false);
+  run(["d1", "execute", dbName, "--local", "--command=DELETE FROM admin_mfa_config WHERE id=1", "--config=" + config], false);
   assert.equal(query("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name='sentinel_activity'")[0].n, 1);
   assert.equal(query("SELECT COUNT(*) AS n FROM admin_role_permissions WHERE role_id='owner' AND permission_id='sentinel.read' AND allowed=1")[0].n, 1);
   assert.equal(query("SELECT COUNT(*) AS n FROM admin_role_permissions WHERE role_id='admin' AND permission_id='sentinel.read' AND allowed=1")[0].n, 1);
@@ -107,7 +123,7 @@ try {
     result: "PASS",
     productionTouched: false,
     migrations: ["rbac-session-revocation.sql", "sentinel-activity.sql (twice)", "l10-user-identities.sql (twice)"],
-    ownerCredentialAndMfaBackfill: "PASS",
+    ownerCredentialAndMfaBackfill: "PASS",\n    bidirectionalOwnerRollbackSync: "PASS",
     legacySessionsPreservedAndBackfilled: "PASS",
     recoveryCodeUseStatePreserved: "PASS",
     bootstrapOwnerImmutability: "PASS",
