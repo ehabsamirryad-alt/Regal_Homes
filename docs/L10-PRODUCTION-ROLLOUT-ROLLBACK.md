@@ -23,11 +23,11 @@ No production row was changed during this inspection. Do not copy credentials, h
 2. Run the manual remote restore drill from the repository's `d1-restore-drill.yml` workflow and retain its sanitized report. A backup file existing is not the same as a successful restore.
 3. Confirm the production Worker has the existing `MFA_ENCRYPTION_KEY` secret configured. Never print or export its value.
 4. Apply `database/rbac-session-revocation.sql` exactly once. It adds the RBAC/session columns to the legacy `admin_sessions` table; it is not a repeatable migration because it uses `ALTER TABLE ADD COLUMN`.
-5. Apply `database/l10-user-identities.sql`. It is designed to be additive and re-runnable. It copies the existing Owner password hash, encrypted TOTP secret/counter, and recovery-code hashes into the Owner-scoped rows.
-6. Verify the Owner backfill, Owner immutability triggers, session-column backfill, and foreign-key integrity using read-only SQL. Do not print any credential material.
-7. Deploy the reviewed L10 Worker version only after the migration and local integration suites pass.
-8. Verify Owner login/MFA, Viewer creation, forced password change, independent MFA enrollment, Editor/Admin promotion after MFA, role-based listing access, session revocation, logout, and security-event recording.
-9. Monitor failed logins, MFA denials, session revocations, D1 errors, and public listing reads before declaring the cutover stable.
+5. Apply `database/sentinel-activity.sql` after RBAC; it is idempotent and creates the Sentinel findings table plus Owner/Admin read grants.\n6. Apply `database/l10-user-identities.sql`. It is designed to be additive and re-runnable. It copies the existing Owner password hash, encrypted TOTP secret/counter, and recovery-code hashes into the Owner-scoped rows.
+7. Verify the Owner backfill, Owner immutability triggers, session-column backfill, and foreign-key integrity using read-only SQL. Do not print any credential material.
+8. Deploy the reviewed L10 Worker version only after the migration and local integration suites pass.
+9. Verify Owner login/MFA, Viewer creation, forced password change, independent MFA enrollment, Editor/Admin promotion after MFA, role-based listing access, session revocation, logout, and security-event recording.
+10. Monitor failed logins, MFA denials, session revocations, D1 errors, and public listing reads before declaring the cutover stable.
 
 ## Emergency code rollback
 
