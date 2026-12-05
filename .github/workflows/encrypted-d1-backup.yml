@@ -31,28 +31,42 @@ jobs:
             echo "::error::Add D1_BACKUP_ENCRYPTION_KEY as a 64-character hex GitHub Actions secret. Generate it with: openssl rand -hex 32"
             exit 1
           fi
-      - name: Export production D1
+      - name: Export, encrypt, authenticate and erase plaintext in RAM-backed storage
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          set -euo pipefail
-          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::CLOUDFLARE_API_TOKEN is missing."; exit 1; }
-          npx --yes wrangler@4 d1 export regal-homes-listings --remote --output=/tmp/regal-homes-d1.sql
-          test -s /tmp/regal-homes-d1.sql
-          chmod 600 /tmp/regal-homes-d1.sql
-      - name: Encrypt and verify backup round-trip
-        env:
           D1_BACKUP_ENCRYPTION_KEY: ${{ secrets.D1_BACKUP_ENCRYPTION_KEY }}
+        shell: bash
         run: |
           set -euo pipefail
+          umask 077
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::CLOUDFLARE_API_TOKEN is missing."; exit 1; }
+          if ! [[ "$D1_BACKUP_ENCRYPTION_KEY" =~ ^[a-fA-F0-9]{64}$ ]]; then
+            echo "::error::D1_BACKUP_ENCRYPTION_KEY must be a 64-character hex secret."
+            exit 1
+          fi
+          secure_tmp="$(mktemp -d /dev/shm/regal-d1-backup.XXXXXX)"
+          plain="$secure_tmp/production.sql"
+          roundtrip="$secure_tmp/roundtrip.sql"
+          cleanup_plaintext() {
+            rm -f "$plain" "$roundtrip"
+            rmdir "$secure_tmp" 2>/dev/null || true
+          }
+          trap cleanup_plaintext EXIT HUP INT TERM
           stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-          mkdir -p /tmp/backup-output
-          node scripts/d1-backup-crypto.mjs encrypt /tmp/regal-homes-d1.sql "/tmp/backup-output/regal-homes-d1-$stamp.sql.enc"
-          node scripts/d1-backup-crypto.mjs decrypt "/tmp/backup-output/regal-homes-d1-$stamp.sql.enc" /tmp/regal-homes-d1-roundtrip.sql
-          cmp -s /tmp/regal-homes-d1.sql /tmp/regal-homes-d1-roundtrip.sql
-          echo "AES-256-GCM encryption, authentication, and byte-for-byte round-trip verification passed."
-          rm -f /tmp/regal-homes-d1.sql /tmp/regal-homes-d1-roundtrip.sql
-          echo "BACKUP_FILE=/tmp/backup-output/regal-homes-d1-$stamp.sql.enc" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/regal-encrypted-backup"
+          encrypted="$RUNNER_TEMP/regal-encrypted-backup/regal-homes-d1-$stamp.sql.enc"
+          npx --yes wrangler@4 d1 export regal-homes-listings --remote --output="$plain"
+          test -s "$plain"
+          chmod 600 "$plain"
+          node scripts/d1-backup-crypto.mjs encrypt "$plain" "$encrypted"
+          test -s "$encrypted"
+          chmod 600 "$encrypted"
+          node scripts/d1-backup-crypto.mjs decrypt "$encrypted" "$roundtrip"
+          cmp -s "$plain" "$roundtrip"
+          echo "AES-256-GCM authentication and byte-for-byte round-trip verification passed."
+          cleanup_plaintext
+          trap - EXIT HUP INT TERM
+          echo "BACKUP_FILE=$encrypted" >> "$GITHUB_ENV"
       - name: Store ciphertext in the existing private repository
         env:
           GITHUB_TOKEN: ${{ github.token }}
