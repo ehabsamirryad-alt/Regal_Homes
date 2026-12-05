@@ -21,6 +21,13 @@ const totp = (secret, step = Math.floor(Date.now() / 30000)) => {
   return String(binary % 1000000).padStart(6, "0");
 };
 const jar = () => new Map();
+async function waitForFreshTotpCounter(lastCounter, label) {
+  const deadline = Date.now() + 70000;
+  while (Math.floor(Date.now() / 30000) <= Number(lastCounter ?? -1)) {
+    if (Date.now() >= deadline) throw new Error("Timed out waiting for a fresh TOTP counter: " + label);
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+}
 async function call(path, { method = "GET", data, cookies = jar(), expected } = {}) {
   const headers = {};
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) { headers.origin = base; headers["sec-fetch-site"] = "same-origin"; headers["content-type"] = "application/json"; }
@@ -60,7 +67,7 @@ async function login(username, password, cookies = jar(), secondFactor = true) {
   const state = localD1Query("SELECT m.last_totp_counter FROM admin_users u JOIN admin_user_mfa m ON m.user_id=u.user_id WHERE lower(u.username)='" + username.toLowerCase() + "'")[0];
   const lastCounter = Number(state?.last_totp_counter ?? -1);
   // The preceding RBAC suite shares this disposable Owner identity; wait until the current counter is strictly newer than the last accepted counter.
-  while (Math.floor(Date.now() / 30000) <= lastCounter) await new Promise(resolve => setTimeout(resolve, 250));
+  await waitForFreshTotpCounter(lastCounter, "login:" + username);
   const counter = Math.floor(Date.now() / 30000);
   const code = totp(username === "owner" ? ownerSecret : userSecret, counter);
   const verify = await call("/api/admin/mfa/verify", { method: "POST", data: { code }, cookies, expected: 200 });
@@ -112,7 +119,7 @@ pass("viewer can only resolve own identity/sessions and cannot access owner user
 
 await call("/api/admin/users/" + userId, { method: "PATCH", cookies: owner, data: { roleId: "editor" }, expected: 200 });
 assert.equal((await call("/api/admin/rbac/me", { cookies: user })).status, 401, "role change must revoke all old sessions");
-while (Math.floor(Date.now() / 30000) <= userLogin.counter) await new Promise(resolve => setTimeout(resolve, 250));
+await waitForFreshTotpCounter(userLogin.counter, "viewer-after-role-change");
 const editorLogin = await login("lab.viewer", "Strong-Viewer-456!", user);
 localD1Execute("DELETE FROM api_rate_limits WHERE bucket_key LIKE 'l10-%'");
 const ownerBoundJar = jar();
@@ -133,7 +140,7 @@ pass("MFA-enabled account can be promoted to Editor; role changes revoke session
 
 await call("/api/admin/users/" + userId, { method: "PATCH", cookies: owner, data: { roleId: "admin" }, expected: 200 });
 assert.equal((await call("/api/admin/rbac/me", { cookies: user })).status, 401, "promotion to Admin must revoke the Editor session");
-while (Math.floor(Date.now() / 30000) <= editorLogin.counter) await new Promise(resolve => setTimeout(resolve, 250));
+await waitForFreshTotpCounter(editorLogin.counter, "editor-after-role-change");
 const adminLogin = await login("lab.viewer", "Strong-Viewer-456!", user);
 const adminIdentity = await call("/api/admin/rbac/me", { cookies: user, expected: 200 });
 assert.equal(adminIdentity.data.user.roleId, "admin");
@@ -214,7 +221,7 @@ const mfaRestoreLogin = await call("/api/admin/login", { method: "POST", cookies
 assert.equal(mfaRestoreLogin.data.mfaRequired, false);
 const mfaRestoreStart = await call("/api/admin/mfa/enroll/start", { method: "POST", cookies: mfaRestoreJar, data: { password: "Strong-Viewer-456!" }, expected: 200 });
 userSecret = mfaRestoreStart.data.secret;
-const mfaRestoreConfirm = await call("/api/admin/mfa/enroll/confirm", { method: "POST", cookies: mfaRestoreJar, data: { code: totp(userSecret, Math.floor(Date.now() / 30000) + 1) }, expected: 200 });
+const mfaRestoreConfirm = await call("/api/admin/mfa/enroll/confirm", { method: "POST", cookies: mfaRestoreJar, data: { code: totp(userSecret, Math.floor(Date.now() / 30000)) }, expected: 200 });
 assert.equal(mfaRestoreConfirm.data.recoveryCodes.length, 10);
 pass("Viewer can independently re-enroll MFA after an Owner reset");
 
@@ -228,7 +235,7 @@ assert.equal(totpReplay.status, 401, "a previously accepted TOTP must fail on a 
 pass("TOTP counter replay is rejected even when the attacker obtains a new MFA challenge");
 
 const currentMfaState = localD1Query("SELECT last_totp_counter FROM admin_user_mfa WHERE user_id='" + userId.replace(/[^a-zA-Z0-9_-]/g, "") + "'")[0];
-while (Math.floor(Date.now() / 30000) <= Number(currentMfaState?.last_totp_counter ?? -1)) await new Promise(resolve => setTimeout(resolve, 250));
+await waitForFreshTotpCounter(currentMfaState?.last_totp_counter, "viewer-before-concurrency-test");
 // Earlier replay/recovery checks intentionally consume the per-user verification budget; reset only the disposable lab's MFA rate buckets for the isolated concurrency assertion.
 localD1Execute("DELETE FROM api_rate_limits WHERE bucket_key LIKE 'l10-mfa%'");
 const concurrentJar = jar();
@@ -255,7 +262,7 @@ const ownerPasswordMirror = localD1Query("SELECT CASE WHEN (SELECT password_hash
 assert.equal(ownerPasswordMirror[0]?.result, "MATCH", "bootstrap owner password must remain rollback-compatible");
 pass("bootstrap owner password change atomically mirrors the legacy rollback credential");
 
-while (Math.floor(Date.now() / 30000) <= ownerLogin.counter) await new Promise(resolve => setTimeout(resolve, 250));
+await waitForFreshTotpCounter(ownerLogin.counter, "owner-after-password-change");
 // Earlier lifecycle phases intentionally exercise many password logins; clear only the disposable lab login buckets so the owner re-authentication assertion tests password/MFA rather than inheriting unrelated test traffic.
 localD1Execute("DELETE FROM api_rate_limits WHERE bucket_key LIKE 'l10-login:%' OR bucket_key LIKE 'l10-login-user:%'");
 const ownerAfterPasswordChange = jar();
@@ -267,7 +274,7 @@ pass("bootstrap owner TOTP verification mirrors the replay counter to legacy MFA
 
 const ownerEnroll = await call("/api/admin/mfa/enroll/start", { method: "POST", cookies: ownerAfterPasswordChange, data: { password: "Strong-Owner-789!" }, expected: 200 });
 ownerSecret = ownerEnroll.data.secret;
-const ownerEnrollConfirm = await call("/api/admin/mfa/enroll/confirm", { method: "POST", cookies: ownerAfterPasswordChange, data: { code: totp(ownerSecret, Math.floor(Date.now() / 30000) + 1) }, expected: 200 });
+const ownerEnrollConfirm = await call("/api/admin/mfa/enroll/confirm", { method: "POST", cookies: ownerAfterPasswordChange, data: { code: totp(ownerSecret, Math.floor(Date.now() / 30000)) }, expected: 200 });
 assert.equal(ownerEnrollConfirm.data.recoveryCodes.length, 10);
 const ownerMfaMirror = localD1Query("SELECT CASE WHEN (SELECT secret_ciphertext FROM admin_mfa_config WHERE id=1)=(SELECT secret_ciphertext FROM admin_user_mfa WHERE user_id='owner') AND (SELECT COUNT(*) FROM admin_mfa_recovery_codes)=(SELECT COUNT(*) FROM admin_user_mfa_recovery_codes WHERE user_id='owner') THEN 'MATCH' ELSE 'MISMATCH' END AS result");
 assert.equal(ownerMfaMirror[0]?.result, "MATCH", "owner MFA secret and recovery set must remain rollback-compatible");
