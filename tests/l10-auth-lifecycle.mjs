@@ -150,6 +150,40 @@ assert.equal((await call("/api/admin/setup", { method: "POST", data: { password:
 assert.equal((await call("/api/admin/mfa/disable", { method: "POST", cookies: owner, data: { password: seed.password, code: totp(seed.totpSecret) } })).status, 403);
 pass("legacy setup and singleton MFA disable routes are blocked on L10");
 
+
+const wrongOrigin = await fetch(base + "/api/admin/users", {
+  method: "POST",
+  headers: { origin: "https://attacker.invalid", cookie: [...owner].map(([k,v]) => k + "=" + v).join("; "), "content-type": "application/json" },
+  body: JSON.stringify({ username: "origin.attack", displayName: "Origin Attack", password: "Origin-Password-123!", roleId: "viewer" })
+});
+assert.equal(wrongOrigin.status, 403, "a mismatched Origin must be rejected even with a valid owner session");
+pass("mismatched Origin mutation is rejected with a valid authenticated session");
+
+const totpReplayJar = jar();
+const totpReplayLogin = await call("/api/admin/login", { method: "POST", cookies: totpReplayJar, data: { username: "lab.viewer", password: "Strong-Viewer-456!" }, expected: 200 });
+assert.equal(totpReplayLogin.data.mfaRequired, true);
+const totpReplay = await call("/api/admin/mfa/verify", { method: "POST", cookies: totpReplayJar, data: { code: editorLogin.code } });
+assert.equal(totpReplay.status, 401, "a previously accepted TOTP must fail on a fresh challenge");
+pass("TOTP counter replay is rejected even when the attacker obtains a new MFA challenge");
+
+while (Math.floor(Date.now() / 30000) <= editorLogin.counter) await new Promise(resolve => setTimeout(resolve, 250));
+const concurrentJar = jar();
+const concurrentLogin = await call("/api/admin/login", { method: "POST", cookies: concurrentJar, data: { username: "lab.viewer", password: "Strong-Viewer-456!" }, expected: 200 });
+assert.equal(concurrentLogin.data.mfaRequired, true);
+const concurrentCode = totp(userSecret, Math.floor(Date.now() / 30000));
+const challengeToken = concurrentJar.get("rh_user_mfa_challenge");
+assert.ok(challengeToken);
+const concurrentA = new Map([["rh_user_mfa_challenge", challengeToken]]);
+const concurrentB = new Map([["rh_user_mfa_challenge", challengeToken]]);
+const [attemptA, attemptB] = await Promise.all([
+  call("/api/admin/mfa/verify", { method: "POST", cookies: concurrentA, data: { code: concurrentCode } }),
+  call("/api/admin/mfa/verify", { method: "POST", cookies: concurrentB, data: { code: concurrentCode } })
+]);
+const concurrentStatuses = [attemptA.status, attemptB.status].sort((x,y) => x-y);
+assert.equal(concurrentStatuses.filter(x => x === 200).length, 1, "exactly one concurrent TOTP verification may succeed");
+assert.ok(concurrentStatuses.every(x => x === 200 || x === 401 || x === 409), "unexpected concurrent verification status");
+pass("concurrent duplicate TOTP verification has exactly one winner through atomic counter/challenge consumption");
+
 report.summary = { passed: report.checks.length, failed: 0 };
 await (await import("node:fs/promises")).writeFile("/tmp/regal-l10-auth-report.json", JSON.stringify(report, null, 2), { mode: 0o600 });
 console.log(JSON.stringify(report));
