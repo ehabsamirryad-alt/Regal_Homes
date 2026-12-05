@@ -37,6 +37,8 @@ try {
   ].join("\n"));
 
   run(["d1", "execute", dbName, "--local", "--file=tests/legacy-production-schema.sql", "--config=" + config]);
+  assert.equal(Number(query("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")[0].n), 16, "legacy fixture must include all 16 production application tables");
+  assert.deepEqual(query("PRAGMA table_info(admin_sessions)").map(column => column.name), ["token_hash", "expires_at", "mfa_verified", "device_token_hash"], "legacy session schema must match the live pre-L10 production shape exactly");
   run(["d1", "execute", dbName, "--local", "--file=database/rbac-session-revocation.sql", "--config=" + config]);
   run(["d1", "execute", dbName, "--local", "--file=database/sentinel-activity.sql", "--config=" + config]);
   run(["d1", "execute", dbName, "--local", "--file=database/sentinel-activity.sql", "--config=" + config]);
