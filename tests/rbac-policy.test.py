@@ -50,3 +50,20 @@ try:
 except sqlite3.IntegrityError:
     pass
 print("PASS RBAC role matrix, owner bootstrap trigger, unique session IDs and revocation tombstones")
+
+# Sentinel findings are deduplicated, retain occurrence history and reopen on recurrence.
+sentinel_upsert = """INSERT INTO sentinel_activity(
+ fingerprint,category,severity,title,summary,recommendation,state,source,first_seen,last_seen,occurrences
+) VALUES(?,?,?,?,?,?, 'open',?,?,?,1)
+ON CONFLICT(fingerprint) DO UPDATE SET
+ severity=excluded.severity,title=excluded.title,summary=excluded.summary,
+ recommendation=excluded.recommendation,last_seen=excluded.last_seen,
+ occurrences=sentinel_activity.occurrences+1,
+ state=CASE WHEN sentinel_activity.state='resolved' THEN 'open' ELSE sentinel_activity.state END"""
+values = ("test-fingerprint", "runtime", "low", "Synthetic check", "Test summary", "Review", "unit-test", 1000, 1000)
+db.execute(sentinel_upsert, values)
+db.execute("UPDATE sentinel_activity SET state='resolved' WHERE fingerprint='test-fingerprint'")
+db.execute(sentinel_upsert, ("test-fingerprint", "runtime", "medium", "Synthetic check", "Recurring issue", "Investigate", "unit-test", 2000, 2000))
+row = db.execute("SELECT state,occurrences,severity,first_seen,last_seen FROM sentinel_activity WHERE fingerprint='test-fingerprint'").fetchone()
+assert row == ("open", 2, "medium", 1000, 2000), row
+print("PASS REGAL SENTINEL deduplication, recurrence reopening and finding history")
