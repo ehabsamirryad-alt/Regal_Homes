@@ -4,7 +4,7 @@ import { createHmac } from "node:crypto";
 
 const base = process.env.BASE_URL || "http://127.0.0.1:8787";
 const seed = JSON.parse(await readFile("/dev/shm/regal-l8-credentials.json", "utf8"));
-const report = { suite: "L10 per-user authentication lifecycle", environment: "disposable-local-D1", productionTouched: false, checks: [] };
+let userSecret = "";\nconst report = { suite: "L10 per-user authentication lifecycle", environment: "disposable-local-D1", productionTouched: false, checks: [] };
 const pass = name => report.checks.push({ name, result: "PASS" });
 const decode32 = value => {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"; let bits = 0, buffer = 0; const out = [];
