@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 const base = process.env.BASE_URL || "http://127.0.0.1:8787";
 const seed = JSON.parse(await readFile("/dev/shm/regal-l8-credentials.json", "utf8"));
 let userSecret = "";
+let ownerSecret = seed.totpSecret;
 const report = { suite: "L10 per-user authentication lifecycle", environment: "disposable-local-D1", productionTouched: false, checks: [] };
 const pass = name => report.checks.push({ name, result: "PASS" });
 const decode32 = value => {
@@ -36,6 +37,15 @@ async function call(path, { method = "GET", data, cookies = jar(), expected } = 
   if (expected !== undefined) assert.equal(response.status, expected, path + " expected " + expected + " got " + response.status + " " + JSON.stringify(payload));
   return { status: response.status, data: payload, cookies, response, setCookies };
 }
+
+function localD1Query(sql) {
+  const result = spawnSync("npx", ["--yes", "wrangler@4.171.0", "d1", "execute", "regal-homes-security-lab", "--local", "--command=" + sql, "--config=wrangler.security-lab.toml"], { encoding: "utf8", timeout: 60000 });
+  assert.equal(result.status, 0, "local D1 verification query failed: " + String(result.stderr || result.stdout).slice(-1000));
+  const start = String(result.stdout).lastIndexOf("\\n[");
+  const parsed = JSON.parse(start >= 0 ? result.stdout.slice(start + 1).trim() : result.stdout.trim());
+  assert.ok(parsed[0]?.success, "local D1 verification query did not succeed");
+  return parsed[0].results || [];
+}
 async function login(username, password, cookies = jar(), secondFactor = true) {
   const first = await call("/api/admin/login", { method: "POST", data: { username, password }, cookies });
   assert.ok([200,401,429,503].includes(first.status), "unexpected login response");
@@ -43,7 +53,7 @@ async function login(username, password, cookies = jar(), secondFactor = true) {
   const challenge = cookies.get("rh_user_mfa_challenge");
   assert.ok(challenge, "per-user MFA challenge cookie missing");
   const counter = Math.floor(Date.now() / 30000);
-  const code = totp(username === "owner" ? seed.totpSecret : userSecret, counter);
+  const code = totp(username === "owner" ? ownerSecret : userSecret, counter);
   const verify = await call("/api/admin/mfa/verify", { method: "POST", data: { code }, cookies, expected: 200 });
   return { ...verify, challenge, code, counter, login: first };
 }
@@ -189,6 +199,37 @@ const concurrentStatuses = [attemptA.status, attemptB.status].sort((x,y) => x-y)
 assert.equal(concurrentStatuses.filter(x => x === 200).length, 1, "exactly one concurrent TOTP verification may succeed");
 assert.ok(concurrentStatuses.every(x => x === 200 || x === 401 || x === 409), "unexpected concurrent verification status");
 pass("concurrent duplicate TOTP verification has exactly one winner through atomic counter/challenge consumption");
+
+
+const ownerPasswordChange = await call("/api/admin/password/change", { method: "POST", cookies: owner, data: { currentPassword: seed.password, newPassword: "Strong-Owner-789!" }, expected: 200 });
+assert.equal(ownerPasswordChange.data.reLoginRequired, true);
+const ownerPasswordMirror = localD1Query("SELECT CASE WHEN (SELECT password_hash FROM admin_config WHERE id=1)=(SELECT password_hash FROM admin_user_credentials WHERE user_id='owner') THEN 'MATCH' ELSE 'MISMATCH' END AS result");
+assert.equal(ownerPasswordMirror[0]?.result, "MATCH", "bootstrap owner password must remain rollback-compatible");
+pass("bootstrap owner password change atomically mirrors the legacy rollback credential");
+
+while (Math.floor(Date.now() / 30000) <= ownerLogin.counter) await new Promise(resolve => setTimeout(resolve, 250));
+const ownerAfterPasswordChange = jar();
+const ownerSecondLogin = await login("owner", "Strong-Owner-789!", ownerAfterPasswordChange);
+assert.equal(ownerSecondLogin.data.mfaVerified, true);
+const ownerCounterMirror = localD1Query("SELECT CASE WHEN (SELECT last_totp_counter FROM admin_mfa_config WHERE id=1)=(SELECT last_totp_counter FROM admin_user_mfa WHERE user_id='owner') THEN 'MATCH' ELSE 'MISMATCH' END AS result");
+assert.equal(ownerCounterMirror[0]?.result, "MATCH", "owner TOTP replay counter must remain synchronized for rollback");
+pass("bootstrap owner TOTP verification mirrors the replay counter to legacy MFA storage");
+
+const ownerEnroll = await call("/api/admin/mfa/enroll/start", { method: "POST", cookies: ownerAfterPasswordChange, data: { password: "Strong-Owner-789!" }, expected: 200 });
+ownerSecret = ownerEnroll.data.secret;
+const ownerEnrollConfirm = await call("/api/admin/mfa/enroll/confirm", { method: "POST", cookies: ownerAfterPasswordChange, data: { code: totp(ownerSecret, Math.floor(Date.now() / 30000) - 1) }, expected: 200 });
+assert.equal(ownerEnrollConfirm.data.recoveryCodes.length, 10);
+const ownerMfaMirror = localD1Query("SELECT CASE WHEN (SELECT secret_ciphertext FROM admin_mfa_config WHERE id=1)=(SELECT secret_ciphertext FROM admin_user_mfa WHERE user_id='owner') AND (SELECT COUNT(*) FROM admin_mfa_recovery_codes)=(SELECT COUNT(*) FROM admin_user_mfa_recovery_codes WHERE user_id='owner') THEN 'MATCH' ELSE 'MISMATCH' END AS result");
+assert.equal(ownerMfaMirror[0]?.result, "MATCH", "owner MFA secret and recovery set must remain rollback-compatible");
+pass("bootstrap owner MFA re-enrollment mirrors encrypted secret and recovery hashes to legacy tables");
+
+const ownerRecoveryJar = jar();
+const ownerRecoveryLogin = await call("/api/admin/login", { method: "POST", cookies: ownerRecoveryJar, data: { username: "owner", password: "Strong-Owner-789!" }, expected: 200 });
+assert.equal(ownerRecoveryLogin.data.mfaRequired, true);
+await call("/api/admin/mfa/verify", { method: "POST", cookies: ownerRecoveryJar, data: { code: ownerEnrollConfirm.data.recoveryCodes[0] }, expected: 200 });
+const ownerRecoveryMirror = localD1Query("SELECT CASE WHEN (SELECT COUNT(*) FROM admin_mfa_recovery_codes WHERE used_at IS NULL)=(SELECT COUNT(*) FROM admin_user_mfa_recovery_codes WHERE user_id='owner' AND used_at IS NULL) THEN 'MATCH' ELSE 'MISMATCH' END AS result");
+assert.equal(ownerRecoveryMirror[0]?.result, "MATCH", "spent owner recovery codes must not be resurrected by rollback");
+pass("bootstrap owner recovery-code consumption mirrors one-time use to legacy storage");
 
 report.summary = { passed: report.checks.length, failed: 0 };
 await (await import("node:fs/promises")).writeFile("/tmp/regal-l10-auth-report.json", JSON.stringify(report, null, 2), { mode: 0o600 });
