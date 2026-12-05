@@ -34,7 +34,7 @@ jobs:
           fetch-depth: 1
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22.12.0"
       - name: Verify encrypted backup secret exists
         shell: bash
         run: |
