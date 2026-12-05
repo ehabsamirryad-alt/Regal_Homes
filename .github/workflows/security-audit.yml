@@ -61,7 +61,7 @@ jobs:
       - name: Password migration simulation
         run: node --test tests/password-migration-simulation.mjs
       - name: Install browser simulation dependencies
-        run: npm install --no-save --package-lock=false playwright
+        run: npm install --no-save --package-lock=false playwright @axe-core/playwright
       - name: Install Chromium, Firefox, and WebKit
         run: npx playwright install --with-deps chromium firefox webkit
       - name: Responsive CSS and CSP browser simulation
