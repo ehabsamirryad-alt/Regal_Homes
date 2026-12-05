@@ -11,8 +11,8 @@ const decode32 = value => {
   for (const char of value.replace(/=+$/g, "")) { buffer = (buffer << 5) | alphabet.indexOf(char); bits += 5; if (bits >= 8) { out.push((buffer >>> (bits - 8)) & 255); bits -= 8; } }
   return Buffer.from(out);
 };
-const totp = secret => {
-  const counter = BigInt(Math.floor(Date.now() / 30000)), msg = Buffer.alloc(8); msg.writeBigUInt64BE(counter);
+const totp = (secret, step = Math.floor(Date.now() / 30000)) => {
+  const counter = BigInt(step), msg = Buffer.alloc(8); msg.writeBigUInt64BE(counter);
   const mac = createHmac("sha1", decode32(secret)).update(msg).digest(), offset = mac[mac.length - 1] & 15;
   const binary = ((mac[offset] & 127) << 24) | ((mac[offset + 1] & 255) << 16) | ((mac[offset + 2] & 255) << 8) | (mac[offset + 3] & 255);
   return String(binary % 1000000).padStart(6, "0");
@@ -69,7 +69,7 @@ pass("new account must change temporary password; prior session is revoked");
 await call("/api/admin/login", { method: "POST", cookies: user, data: { username: "lab.viewer", password: "Strong-Viewer-456!" }, expected: 200 });
 const enroll = await call("/api/admin/mfa/enroll/start", { method: "POST", cookies: user, data: { password: "Strong-Viewer-456!" }, expected: 200 });
 userSecret = enroll.data.secret;
-const recoveryCodes = (await call("/api/admin/mfa/enroll/confirm", { method: "POST", cookies: user, data: { code: totp(userSecret) }, expected: 200 })).data.recoveryCodes;
+const recoveryCodes = (await call("/api/admin/mfa/enroll/confirm", { method: "POST", cookies: user, data: { code: totp(userSecret, Math.floor(Date.now() / 30000) - 1) }, expected: 200 })).data.recoveryCodes;
 assert.equal(recoveryCodes.length, 10);
 assert.equal((await call("/api/admin/rbac/me", { cookies: user })).status, 401);
 pass("independent AES-GCM TOTP enrollment creates ten one-time recovery codes and revokes pre-MFA sessions");
