@@ -26,11 +26,13 @@ async function call(path, { method = "GET", body } = {}) {
 const login = await call("/api/admin/login", { method: "POST", body: { username: "owner", password: credentials.password } });
 assert.equal(login.response.status, 200, "synthetic owner password accepted");
 assert.equal(login.data.mfaRequired, true, "MFA challenge remains mandatory");
+assert.ok(cookies.has("rh_user_mfa_challenge"), "Worker must set the per-user MFA challenge cookie after password acceptance");
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 let bits = 0, value = 0; const bytes = [];
 for (const char of credentials.totpSecret) { value = (value << 5) | alphabet.indexOf(char); bits += 5; if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 255); bits -= 8; } }
 // Generate valid codes across the verifier's +/-1 time window. The worker request may cross a 30-second boundary.
 let verified;
+const mfaFailures = [];
 const candidateCounters = new Set();
 for (let offset = 0; offset <= 2; offset++) {
   const t = Date.now();
@@ -43,9 +45,10 @@ for (let offset = 0; offset <= 2; offset++) {
   assert.equal(directCheck.valid, true, "synthetic TOTP candidate matches the seed secret and verifier window");
   const attempt = await call("/api/admin/mfa/verify", { method: "POST", body: { code } });
   if (attempt.response.status === 200) { verified = attempt; break; }
-  assert.equal(attempt.response.status, 401, "only an invalid candidate may be retried");
+  mfaFailures.push({ status: attempt.response.status, error: attempt.data?.error || "no JSON error" });
+  assert.equal(attempt.response.status, 401, "only an invalid candidate may be retried: " + JSON.stringify(mfaFailures));
 }
-assert.equal(verified?.response.status, 200, "synthetic MFA completes owner login: " + JSON.stringify(verified?.data || {}));
+assert.equal(verified?.response.status, 200, "synthetic MFA completes owner login; rejected attempts: " + JSON.stringify(mfaFailures));
 const me = await call("/api/admin/rbac/me");
 assert.equal(me.response.status, 200, "RBAC identity endpoint requires and accepts explicit rbac.read grant");
 assert.equal(me.data.user?.roleId, "owner", "legacy singleton administrator is mapped to owner role");
