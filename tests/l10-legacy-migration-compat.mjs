@@ -63,6 +63,9 @@ try {
 
   run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_config SET password_hash='pbkdf2-sha256$100000$legacy-rotated-salt$legacy-rotated-hash' WHERE id=1", "--config=" + config]);
   assert.equal(query("SELECT password_hash FROM admin_user_credentials WHERE user_id='owner'")[0].password_hash, "pbkdf2-sha256$100000$legacy-rotated-salt$legacy-rotated-hash", "legacy Owner password change must sync to L10 credentials");
+  run(["d1", "execute", dbName, "--local", "--command=DELETE FROM admin_config WHERE id=1", "--config=" + config]);
+  run(["d1", "execute", dbName, "--local", "--command=INSERT INTO admin_config(id,password_hash) VALUES(1,'pbkdf2-sha256$100000$recreated-owner-salt$recreated-owner-hash')", "--config=" + config]);
+  assert.equal(query("SELECT password_hash FROM admin_user_credentials WHERE user_id='owner'")[0].password_hash, "pbkdf2-sha256$100000$recreated-owner-salt$recreated-owner-hash", "recreated legacy Owner config must bootstrap/sync the L10 credential");
   run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_mfa_config SET last_totp_counter=123457,updated_at=1700000001000 WHERE id=1", "--config=" + config]);
   assert.equal(Number(query("SELECT last_totp_counter FROM admin_user_mfa WHERE user_id='owner'")[0].last_totp_counter), 123457, "legacy TOTP counter must sync to L10");
   run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_mfa_recovery_codes SET used_at=1700000002000 WHERE code_hash='cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'", "--config=" + config]);
