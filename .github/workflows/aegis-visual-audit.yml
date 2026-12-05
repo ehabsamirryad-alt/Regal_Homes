@@ -20,6 +20,7 @@ on:
       - "worker.js"
       - "styles.js"
       - "tests/css-browser-simulation.mjs"
+      - "tests/security-static.mjs"
       - ".github/workflows/aegis-visual-audit.yml"
 
 permissions:
@@ -43,7 +44,7 @@ jobs:
           node-version: "22.12.0"
       - name: Install current Playwright and browser engines
         run: |
-          npm install --no-save --package-lock=false playwright@latest
+          npm install --no-save --package-lock=false playwright@latest @axe-core/playwright@latest
           npx playwright install --with-deps chromium firefox webkit
       - name: Run responsive UI, navigation and browser checks
         env:
@@ -54,7 +55,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: aegis-visual-evidence-${{ github.run_id }}
-          path: /tmp/aegis-visual/*.png
+          path: |
+            /tmp/aegis-visual/*.png
+            /tmp/aegis-visual/*.json
           if-no-files-found: warn
           retention-days: 14
       - name: Visual audit summary
@@ -64,7 +67,8 @@ jobs:
             echo "## AEGIS visual UX audit"
             echo "- Public homepage: desktop and mobile"
             echo "- Admin login: desktop and mobile"
-            echo "- Admin dashboard, security center and listings: desktop and mobile"
+            echo "- Admin dashboard, security center, listings and account protection: desktop and mobile"
             echo "- Browser engines: Chromium, Firefox and WebKit"
-            echo "- Screenshots are synthetic/static UI evidence; production credentials and production data are not used."
+            echo "- axe-core WCAG A/AA findings are recorded as JSON evidence for review; they are not silently auto-fixed."
+            echo "- Screenshots and reports use synthetic/static UI evidence; production credentials and production data are not used."
           } >> "$GITHUB_STEP_SUMMARY"
