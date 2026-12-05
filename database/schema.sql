@@ -206,23 +206,5 @@ BEGIN
  SELECT RAISE(ABORT,'owner role cannot be deleted');
 END;
 
-CREATE TRIGGER IF NOT EXISTS admin_role_permissions_protect_owner_insert
-BEFORE INSERT ON admin_role_permissions
-WHEN NEW.role_id='owner'
-BEGIN
- SELECT RAISE(ABORT,'owner permissions are immutable');
-END;
+-- Owner permission immutability is installed by L10 migration after legacy permission seeding.
 
-CREATE TRIGGER IF NOT EXISTS admin_role_permissions_protect_owner_update
-BEFORE UPDATE ON admin_role_permissions
-WHEN OLD.role_id='owner' OR NEW.role_id='owner'
-BEGIN
- SELECT RAISE(ABORT,'owner permissions are immutable');
-END;
-
-CREATE TRIGGER IF NOT EXISTS admin_role_permissions_protect_owner_delete
-BEFORE DELETE ON admin_role_permissions
-WHEN OLD.role_id='owner'
-BEGIN
- SELECT RAISE(ABORT,'owner permissions are immutable');
-END;
