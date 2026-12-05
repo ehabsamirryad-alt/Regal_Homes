@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
-import { totpAt } from "../mfa.js";
+import { totpAt, verifyTotp } from "../mfa.js";
 const base = process.env.BASE_URL || "http://127.0.0.1:8787";
 if (!/^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(base)) throw new Error("RBAC lifecycle test is loopback-only");
 const credentials = JSON.parse(await readFile("/dev/shm/regal-l8-credentials.json", "utf8"));
@@ -26,13 +26,29 @@ async function call(path, { method = "GET", body } = {}) {
 const login = await call("/api/admin/login", { method: "POST", body: { username: "owner", password: credentials.password } });
 assert.equal(login.response.status, 200, "synthetic owner password accepted");
 assert.equal(login.data.mfaRequired, true, "MFA challenge remains mandatory");
+assert.ok(cookies.has("rh_user_mfa_challenge"), "Worker must set the per-user MFA challenge cookie after password acceptance");
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 let bits = 0, value = 0; const bytes = [];
 for (const char of credentials.totpSecret) { value = (value << 5) | alphabet.indexOf(char); bits += 5; if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 255); bits -= 8; } }
-const counter = Math.floor(Date.now() / 30000) - 1;
-const code = await totpAt(new Uint8Array(bytes), counter);
-const verified = await call("/api/admin/mfa/verify", { method: "POST", body: { code } });
-assert.equal(verified.response.status, 200, "synthetic MFA completes owner login: " + JSON.stringify(verified.data));
+// Generate valid codes across the verifier's +/-1 time window. The worker request may cross a 30-second boundary.
+let verified;
+const mfaFailures = [];
+const candidateCounters = new Set();
+for (let offset = 0; offset <= 2; offset++) {
+  const t = Date.now();
+  const current = Math.floor(t / 30000);
+  const counter = [current, current + 1, current - 1][offset];
+  if (counter < 0 || candidateCounters.has(counter)) continue;
+  candidateCounters.add(counter);
+  const code = await totpAt(new Uint8Array(bytes), counter);
+  const directCheck = await verifyTotp(credentials.totpSecret, code, Date.now(), -1);
+  assert.equal(directCheck.valid, true, "synthetic TOTP candidate matches the seed secret and verifier window");
+  const attempt = await call("/api/admin/mfa/verify", { method: "POST", body: { code } });
+  if (attempt.response.status === 200) { verified = attempt; break; }
+  mfaFailures.push({ status: attempt.response.status, error: attempt.data?.error || "no JSON error" });
+  assert.equal(attempt.response.status, 401, "only an invalid candidate may be retried: " + JSON.stringify(mfaFailures));
+}
+assert.equal(verified?.response.status, 200, "synthetic MFA completes owner login; rejected attempts: " + JSON.stringify(mfaFailures));
 const me = await call("/api/admin/rbac/me");
 assert.equal(me.response.status, 200, "RBAC identity endpoint requires and accepts explicit rbac.read grant");
 assert.equal(me.data.user?.roleId, "owner", "legacy singleton administrator is mapped to owner role");

@@ -41,7 +41,7 @@ export async function resolveL10Session(request, env) {
     if (!raw || !device) return null;
     const tokenHash = await hash(raw), deviceHash = await hash(device), now = Date.now();
     const row = await env.DB.prepare("SELECT s.session_id,s.user_id,s.created_at,s.last_seen,s.expires_at,s.device_token_hash,s.mfa_verified,u.username,u.display_name,u.role_id,r.role_name,COALESCE(m.enabled,0) AS mfa_enabled,m.secret_ciphertext AS mfa_secret,c.force_password_change FROM admin_sessions s JOIN trusted_devices td ON td.token_hash=? AND td.revoked=0 JOIN admin_users u ON u.user_id=s.user_id AND u.enabled=1 JOIN admin_roles r ON r.role_id=u.role_id JOIN admin_user_credentials c ON c.user_id=u.user_id LEFT JOIN admin_user_mfa m ON m.user_id=u.user_id WHERE s.token_hash=? AND s.expires_at>? AND s.revoked_at IS NULL").bind(deviceHash, tokenHash, now).first();
-    if (!row || (row.device_token_hash && row.device_token_hash !== deviceHash)) return null;
+    if (!row || row.device_token_hash !== deviceHash) return null;
     if (["owner", "admin", "editor"].includes(row.role_id) && Number(row.mfa_enabled) !== 1) return null;
     if (Number(row.mfa_enabled) === 1 && (Number(row.mfa_verified) !== 1 || !row.mfa_secret)) return null;
     if (Number(row.force_password_change) === 1) return { ...row, token_hash: tokenHash, device_token_hash: deviceHash, restricted: true };
@@ -143,17 +143,32 @@ export async function handleL10Auth(request, env, route) {
         const secret = await decryptTotpSecret(mfa.secret_ciphertext, env.MFA_ENCRYPTION_KEY);
         const result = await verifyTotp(secret, code, now, Number(mfa.last_totp_counter ?? -1));
         if (result.valid) {
-          const changed = await env.DB.prepare("UPDATE admin_user_mfa SET last_totp_counter=?,updated_at=? WHERE user_id=? AND enabled=1 AND last_totp_counter<? AND secret_ciphertext=?").bind(result.counter, now, row.user_id, result.counter, mfa.secret_ciphertext).run();
-          verified = Number(changed.meta?.changes || 0) === 1;
+          const counterStatements = [
+            env.DB.prepare("UPDATE admin_user_mfa SET last_totp_counter=?,updated_at=? WHERE user_id=? AND enabled=1 AND last_totp_counter<? AND secret_ciphertext=?").bind(result.counter, now, row.user_id, result.counter, mfa.secret_ciphertext)
+          ];
+          // Keep the owner's legacy rollback MFA counter in lockstep to prevent TOTP replay after an emergency Worker rollback.
+          if (row.user_id === "owner") counterStatements.push(env.DB.prepare("UPDATE admin_mfa_config SET last_totp_counter=?,updated_at=? WHERE id=1 AND enabled=1 AND secret_ciphertext=? AND last_totp_counter<?").bind(result.counter, now, mfa.secret_ciphertext, result.counter));
+          const changed = await env.DB.batch(counterStatements);
+          const identityCounterChanges = Number(changed[0]?.meta?.changes || 0);
+          const legacyCounterChanges = row.user_id === "owner" ? Number(changed[1]?.meta?.changes || 0) : 1;
+          verified = identityCounterChanges === 1 && legacyCounterChanges >= 1;
+          if (!verified) console.warn("l10_mfa_counter_update_denied", JSON.stringify({ identityCounterChanges, legacyCounterChanges }));
         }
       } else {
         try {
           const codeHash = await hashRecoveryCode(code, env.MFA_ENCRYPTION_KEY);
-          const consumed = await env.DB.prepare("UPDATE admin_user_mfa_recovery_codes SET used_at=? WHERE user_id=? AND code_hash=? AND used_at IS NULL").bind(now, row.user_id, codeHash).run();
-          verified = Number(consumed.meta?.changes || 0) === 1; usedRecovery = verified;
+          const recoveryStatements = [
+            env.DB.prepare("UPDATE admin_user_mfa_recovery_codes SET used_at=? WHERE user_id=? AND code_hash=? AND used_at IS NULL").bind(now, row.user_id, codeHash)
+          ];
+          // Mirror owner recovery-code consumption so rollback cannot resurrect a spent code.
+          if (row.user_id === "owner") recoveryStatements.push(env.DB.prepare("UPDATE admin_mfa_recovery_codes SET used_at=? WHERE code_hash=? AND used_at IS NULL").bind(now, codeHash));
+          const consumed = await env.DB.batch(recoveryStatements);
+          verified = Number(consumed[0]?.meta?.changes || 0) === 1 && (row.user_id !== "owner" || Number(consumed[1]?.meta?.changes || 0) >= 1);
+          usedRecovery = verified;
         } catch { verified = false; }
       }
       if (!verified) {
+        console.warn("l10_mfa_code_denied", "totp_or_recovery_not_accepted");
         await env.DB.prepare("UPDATE admin_user_mfa_challenges SET attempts=MIN(attempts+1,5) WHERE token_hash=? AND consumed_at IS NULL").bind(challengeHash).run();
         await audit(env.DB, row.user_id, "mfa_verify", "denied", "invalid_or_replayed_code", now);
         return json({ error: "الرمز غير صحيح أو سبق استخدامه." }, 401);
@@ -185,11 +200,14 @@ export async function handleL10Auth(request, env, route) {
       const credential = await env.DB.prepare("SELECT password_hash FROM admin_user_credentials WHERE user_id=?").bind(current.user_id).first();
       if (!credential || !(await verifyPasswordHash(credential.password_hash, b.currentPassword)).valid) return json({ error: "كلمة المرور الحالية غير صحيحة." }, 401);
       const replacement = await createPasswordHash(b.newPassword, token());
-      await env.DB.batch([
+      const passwordStatements = [
         env.DB.prepare("UPDATE admin_user_credentials SET password_hash=?,password_changed_at=?,force_password_change=0 WHERE user_id=?").bind(replacement, Date.now(), current.user_id),
         env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL").bind(Date.now(), current.user_id),
         env.DB.prepare("DELETE FROM admin_user_mfa_challenges WHERE user_id=?").bind(current.user_id)
-      ]);
+      ];
+      // Keep only the bootstrap owner's legacy rollback credential synchronized. Delegated users never enter the singleton credential store.
+      if (current.user_id === "owner") passwordStatements.push(env.DB.prepare("UPDATE admin_config SET password_hash=? WHERE id=1").bind(replacement));
+      await env.DB.batch(passwordStatements);
       return json({ ok: true, reLoginRequired: true }, 200, { "set-cookie": [clearCookie("rh_session"), clearCookie("rh_user_mfa_challenge")] });
     } catch { return json({ error: "تعذر تغيير كلمة المرور." }, 503); }
   }
@@ -281,6 +299,7 @@ export async function handleL10Auth(request, env, route) {
   if (path === "/api/admin/mfa/enroll/start" && method === "POST") {
     const current = await resolveL10Session(request, env);
     if (!current) return json({ error: "يجب تسجيل الدخول" }, 401);
+    if (current.restricted) return json({ error: "غيّر كلمة المرور المؤقتة أولاً." }, 403);
     if (!env.MFA_ENCRYPTION_KEY) return json({ error: "MFA encryption key unavailable." }, 503);
     try {
       if (!await rate(env.DB, "l10-enroll-start:" + current.user_id, 3, 3600000)) return json({ error: "طلبات إعداد MFA كثيرة. حاول لاحقاً." }, 429);
@@ -294,6 +313,7 @@ export async function handleL10Auth(request, env, route) {
   if (path === "/api/admin/mfa/enroll/confirm" && method === "POST") {
     const current = await resolveL10Session(request, env);
     if (!current) return json({ error: "يجب تسجيل الدخول" }, 401);
+    if (current.restricted) return json({ error: "غيّر كلمة المرور المؤقتة أولاً." }, 403);
     if (!env.MFA_ENCRYPTION_KEY) return json({ error: "MFA encryption key unavailable." }, 503);
     try {
       if (!await rate(env.DB, "l10-enroll-confirm:" + current.user_id, 5, 300000)) return json({ error: "محاولات تفعيل MFA كثيرة." }, 429);
@@ -301,14 +321,24 @@ export async function handleL10Auth(request, env, route) {
       if (!pending || Number(pending.expires_at) <= now) return json({ error: "انتهت صلاحية إعداد MFA. ابدأ من جديد." }, 410);
       const b = await body(request), secret = await decryptTotpSecret(pending.secret_ciphertext, env.MFA_ENCRYPTION_KEY), verified = await verifyTotp(secret, String(b.code || ""), now, -1);
       if (!verified.valid) return json({ error: "رمز التحقق غير صحيح." }, 401);
+      // Atomically claim the exact pending enrollment before issuing recovery codes.
+      // Concurrent confirmations must have exactly one winner; otherwise a later request
+      // could replace the recovery set after an earlier response already exposed its codes.
+      const claimed = await env.DB.prepare("DELETE FROM admin_user_mfa_enrollments WHERE user_id=? AND secret_ciphertext=? AND expires_at>?").bind(current.user_id, pending.secret_ciphertext, now).run();
+      if (Number(claimed.meta?.changes || 0) !== 1) return json({ error: "تم تأكيد إعداد MFA بالفعل أو انتهت صلاحيته. ابدأ إعداداً جديداً إذا لزم الأمر." }, 409);
       const codes = createRecoveryCodes(10), hashes = await Promise.all(codes.map(code => hashRecoveryCode(code, env.MFA_ENCRYPTION_KEY)));
       const statements = [
         env.DB.prepare("INSERT INTO admin_user_mfa(user_id,enabled,secret_ciphertext,last_totp_counter,created_at,updated_at) VALUES(?,1,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET enabled=1,secret_ciphertext=excluded.secret_ciphertext,last_totp_counter=excluded.last_totp_counter,updated_at=excluded.updated_at").bind(current.user_id, pending.secret_ciphertext, verified.counter, now, now),
         env.DB.prepare("DELETE FROM admin_user_mfa_recovery_codes WHERE user_id=?").bind(current.user_id),
         ...hashes.map(codeHash => env.DB.prepare("INSERT INTO admin_user_mfa_recovery_codes(user_id,code_hash,created_at,used_at) VALUES(?,?,?,NULL)").bind(current.user_id, codeHash, now)),
-        env.DB.prepare("DELETE FROM admin_user_mfa_enrollments WHERE user_id=?").bind(current.user_id),
         env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL").bind(now, current.user_id)
       ];
+      // Mirror the bootstrap owner's active MFA material and one-time recovery hashes for a safe legacy Worker rollback.
+      if (current.user_id === "owner") {
+        statements.push(env.DB.prepare("INSERT INTO admin_mfa_config(id,enabled,secret_ciphertext,last_totp_counter,created_at,updated_at) VALUES(1,1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET enabled=1,secret_ciphertext=excluded.secret_ciphertext,last_totp_counter=excluded.last_totp_counter,updated_at=excluded.updated_at").bind(pending.secret_ciphertext, verified.counter, now, now));
+        statements.push(env.DB.prepare("DELETE FROM admin_mfa_recovery_codes"));
+        statements.push(...hashes.map(codeHash => env.DB.prepare("INSERT INTO admin_mfa_recovery_codes(code_hash,created_at,used_at) VALUES(?,?,NULL)").bind(codeHash, now)));
+      }
       await env.DB.batch(statements);
       await audit(env.DB, current.user_id, "mfa_enabled", "success", "totp_enrolled", now);
       return json({ ok: true, enabled: true, recoveryCodes: codes, reLoginRequired: true }, 200, { "set-cookie": clearCookie("rh_session") });

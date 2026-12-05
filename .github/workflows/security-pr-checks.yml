@@ -2,7 +2,7 @@ name: REGAL HOMES security pull-request checks
 
 on:
   push:
-    branches: ["security/l10-owner-immutability", "security/l10-independent-auth"]
+    branches: ["security/l10-owner-immutability", "security/l10-independent-auth", "security/l10-auth-hardening"]
   pull_request:
     paths:
       - "worker.js"
@@ -45,6 +45,9 @@ jobs:
           node --check admin-auth-l10.js
           node --check tests/l10-auth-static.test.mjs
           node --check tests/l10-auth-lifecycle.mjs
+          node --check tests/d1-backup-restore-local.mjs
+          node --check tests/l10-legacy-migration-compat.mjs
+          node --check scripts/verify-d1-restore.mjs
           node --check tests/admin-ui-script.test.mjs
           node --test tests/admin-ui-script.test.mjs
           node --test tests/l10-auth-static.test.mjs
@@ -90,15 +93,20 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/schema.sql --config=wrangler.security-lab.toml
+          # Boot the actual Worker against a production-shaped legacy D1, then apply the same additive migration order planned for production.
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=tests/legacy-production-schema.sql --config=wrangler.security-lab.toml
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/rbac-session-revocation.sql --config=wrangler.security-lab.toml
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/sentinel-activity.sql --config=wrangler.security-lab.toml
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/l10-user-identities.sql --config=wrangler.security-lab.toml
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=tests/rbac-lab-fixture.sql --config=wrangler.security-lab.toml
           node tests/seed-security-lab-admin.mjs
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=/dev/shm/regal-l8-seed.sql --config=wrangler.security-lab.toml
-          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/l10-user-identities.sql --config=wrangler.security-lab.toml
-          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/l10-user-identities.sql --config=wrangler.security-lab.toml
+          # The migration rehearsal separately verifies preservation of a legacy session; clear that synthetic row for deterministic session-lifecycle fixture counts.
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --command="DELETE FROM admin_sessions" --config=wrangler.security-lab.toml
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=tests/rbac-session-fixture.sql --config=wrangler.security-lab.toml
           rm -f /dev/shm/regal-l8-seed.sql
+      - name: Simulate production-era D1 schema upgrade to L10
+        run: node tests/l10-legacy-migration-compat.mjs
       - name: Start loopback-only Worker with ephemeral MFA key
         shell: bash
         run: |
@@ -119,6 +127,8 @@ jobs:
         run: node tests/rbac-session-lifecycle.mjs
       - name: L10 independent identities, MFA and account-isolation lifecycle
         run: node tests/l10-auth-lifecycle.mjs
+      - name: Encrypted local D1 backup and isolated restore drill
+        run: node tests/d1-backup-restore-local.mjs
       - name: Print disposable Worker diagnostics on lab failure
         if: failure()
         run: tail -n 160 /tmp/regal-rbac-lab-worker.log || true
@@ -138,3 +148,32 @@ jobs:
         run: |
           if [ -f /tmp/regal-rbac-lab-worker.pid ]; then kill "$(cat /tmp/regal-rbac-lab-worker.pid)" 2>/dev/null || true; fi
           rm -f /dev/shm/regal-l8-credentials.json /dev/shm/regal-l8-seed.sql /tmp/regal-rbac-report.json /tmp/regal-l10-auth-report.json
+
+
+  browser-compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22.12.0"
+      - name: Install pinned Playwright test runner
+        run: npm install --no-save --no-package-lock playwright@1.58.2
+      - name: Install Chromium, Firefox and WebKit browser engines
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Run public and admin responsive UI checks in three browser engines
+        run: node tests/css-browser-simulation.mjs
+      - name: Upload browser screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: regal-homes-browser-audit-${{ github.run_id }}
+          path: artifacts/ui-audit/
+          if-no-files-found: warn
+          retention-days: 7

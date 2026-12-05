@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
 const auth = readFileSync(new URL("../admin-auth-l10.js", import.meta.url), "utf8");
 const migration = readFileSync(new URL("../database/l10-user-identities.sql", import.meta.url), "utf8");
+const schema = readFileSync(new URL("../database/schema.sql", import.meta.url), "utf8");
+const rollback = readFileSync(new URL("../database/l10-emergency-rollback.sql", import.meta.url), "utf8");
 
 test("Worker delegates every L10 authentication route before legacy route dispatch", () => {
   assert.match(worker, /import \{ handleL10Auth, resolveL10Session \} from "\.\/admin-auth-l10\.js"/);
@@ -72,4 +74,64 @@ test("Only bootstrap owner can manage users; owner role cannot be assigned throu
   assert.match(auth, /b\.roleId !== "viewer"/);
   assert.match(auth, /target\.user_id === "owner"/);
   assert.match(auth, /path === "\/api\/admin\/mfa\/disable"[\s\S]*}, 403/);
+});
+
+
+test("L10 request path never reads legacy singleton credentials before authentication dispatch", () => {
+  assert.match(worker, /const cfg=\{password_hash:null\}/);
+  assert.doesNotMatch(worker, /const cfg=await env\.DB\.prepare\(["']SELECT password_hash FROM admin_config/);
+  assert.match(worker, /const l10AuthResponse=await handleL10Auth\(request,env,\{path:p,method:m\}\);if\(l10AuthResponse\)return l10AuthResponse/);
+});
+
+test("L10 sessions fail closed when the device binding is missing or mismatched", () => {
+  assert.match(auth, /if \(!row \|\| row\.device_token_hash !== deviceHash\) return null/);
+});
+
+test("Cookie-authenticated mutations require exact same-origin JSON requests", () => {
+  assert.match(worker, /if\(!origin\|\|origin!==u\.origin\|\|site===\"cross-site\"\)return new Response\(\"Forbidden\",\{status:403/);
+  assert.match(worker, /if\(!ct\.toLowerCase\(\)\.includes\(\"application\/json\"\)\)return new Response\(\"Unsupported Media Type\",\{status:415/);
+});
+
+
+test("Bootstrap owner rollback credentials and MFA state stay synchronized with legacy storage", () => {
+  assert.match(auth, /current\.user_id === "owner"[\s\S]*UPDATE admin_config SET password_hash/);
+  assert.match(auth, /row\.user_id === "owner"[\s\S]*UPDATE admin_mfa_config SET last_totp_counter/);
+  assert.match(auth, /row\.user_id === "owner"[\s\S]*UPDATE admin_mfa_recovery_codes SET used_at/);
+  assert.match(auth, /current\.user_id === "owner"[\s\S]*INSERT INTO admin_mfa_config/);
+  assert.match(auth, /DELETE FROM admin_mfa_recovery_codes/);
+});
+
+
+test("Emergency code rollback invalidates every session and trusted device without deleting L10 identity data", () => {
+  assert.match(rollback, /UPDATE admin_sessions SET revoked_at/);
+  assert.match(rollback, /UPDATE trusted_devices SET revoked=1/);
+  assert.match(rollback, /DELETE FROM admin_user_mfa_challenges/);
+  assert.match(rollback, /DELETE FROM admin_user_mfa_enrollments/);
+  assert.doesNotMatch(rollback, /DROP TABLE|DROP COLUMN|DELETE FROM admin_user_credentials|DELETE FROM admin_user_mfa\b/);
+});
+
+
+test("D1 itself blocks privileged roles without MFA and blocks privileged MFA removal", () => {
+  assert.match(migration, /admin_users_block_privileged_insert/);
+  assert.match(migration, /admin_users_require_mfa_for_privileged_role/);
+  assert.match(schema, /admin_users_block_privileged_insert/);
+  assert.match(migration, /MFA must be enabled before assigning a privileged role/);
+  assert.match(migration, /admin_user_mfa_prevent_privileged_disable/);
+  assert.match(migration, /privileged users must be demoted before MFA is disabled/);
+  assert.match(migration, /admin_user_mfa_prevent_privileged_delete/);
+  assert.match(schema, /admin_users_require_mfa_for_privileged_role/);
+  assert.match(schema, /admin_user_mfa_prevent_privileged_disable/);
+  assert.match(schema, /admin_user_mfa_prevent_privileged_delete/);
+  assert.match(migration, /admin_config_create_owner_credential/);
+  assert.match(migration, /admin_config_sync_owner_credential/);
+  assert.match(migration, /admin_mfa_recovery_codes_sync_owner_insert/);
+  assert.match(migration, /admin_mfa_recovery_codes_sync_owner_delete/);
+  assert.match(migration, /admin_sessions_fill_l10_metadata/);
+  assert.match(schema, /admin_sessions_fill_l10_metadata/);
+  assert.match(migration, /admin_mfa_config_sync_owner_state/);
+  assert.match(migration, /admin_mfa_config_block_owner_disable/);
+  assert.match(migration, /admin_mfa_recovery_codes_sync_owner_use/);
+  assert.match(schema, /admin_config_sync_owner_credential/);
+  assert.match(schema, /admin_mfa_config_sync_owner_state/);
+
 });

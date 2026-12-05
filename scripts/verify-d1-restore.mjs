@@ -18,7 +18,7 @@ async function snapshot(db) {
   if (integrity.length !== 1 || Object.values(integrity[0])[0] !== "ok") throw new Error("D1 quick_check failed.");
   const fk = await query(db, "PRAGMA foreign_key_check");
   if (fk.length !== 0) throw new Error("D1 foreign_key_check returned violations.");
-  const tables = await query(db, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
+  const tables = await query(db, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name");
   const names = tables.map(x => x.name);
   const required = ["listings", "listing_translations", "admin_config", "admin_sessions", "security_events"];
   for (const name of required) if (!names.includes(name)) throw new Error(`Required table missing: ${name}`);

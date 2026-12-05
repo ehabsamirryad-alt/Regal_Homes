@@ -1,5 +1,33 @@
 CREATE TABLE admin_config (id INTEGER PRIMARY KEY CHECK(id=1), password_hash TEXT NOT NULL);
 
+-- Retained legacy singleton MFA tables support Owner-only emergency Worker rollback.
+CREATE TABLE admin_mfa_config (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
+  secret_ciphertext TEXT,
+  last_totp_counter INTEGER NOT NULL DEFAULT -1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE admin_mfa_recovery_codes (
+  code_hash TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL,
+  used_at INTEGER
+);
+CREATE TABLE admin_mfa_challenges (
+  token_hash TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  ip TEXT NOT NULL
+);
+CREATE TABLE admin_mfa_enrollments (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  secret_ciphertext TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
 CREATE TABLE admin_login_attempts (ip TEXT PRIMARY KEY, attempts INTEGER NOT NULL DEFAULT 0, window_start INTEGER NOT NULL, blocked_until INTEGER NOT NULL DEFAULT 0);
 
 CREATE TABLE admin_sessions (token_hash TEXT PRIMARY KEY, session_id TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL DEFAULT 'owner', expires_at INTEGER NOT NULL, mfa_verified INTEGER NOT NULL DEFAULT 0 CHECK(mfa_verified IN (0,1)), device_token_hash TEXT, created_at INTEGER NOT NULL, last_seen INTEGER NOT NULL, revoked_at INTEGER);
@@ -145,9 +173,10 @@ AFTER INSERT ON admin_config
 BEGIN
  INSERT OR IGNORE INTO admin_users(user_id,username,display_name,role_id,enabled,created_at,updated_at)
  VALUES('owner','owner','REGAL HOMES Owner','owner',1,unixepoch()*1000,unixepoch()*1000);
- INSERT OR IGNORE INTO admin_user_credentials(user_id,password_hash,password_changed_at,force_password_change)
+ INSERT INTO admin_user_credentials(user_id,password_hash,password_changed_at,force_password_change)
  SELECT 'owner',NEW.password_hash,unixepoch()*1000,0
- WHERE EXISTS(SELECT 1 FROM admin_users WHERE user_id='owner' AND enabled=1 AND role_id='owner');
+ WHERE EXISTS(SELECT 1 FROM admin_users WHERE user_id='owner' AND enabled=1 AND role_id='owner')
+ ON CONFLICT(user_id) DO UPDATE SET password_hash=excluded.password_hash,password_changed_at=excluded.password_changed_at,force_password_change=0;
 END;
 CREATE TRIGGER admin_users_protect_last_owner_update
 BEFORE UPDATE OF role_id,enabled ON admin_users
@@ -185,6 +214,46 @@ BEGIN
  SELECT RAISE(ABORT,'owner role cannot be assigned to another user');
 END;
 
+CREATE TRIGGER IF NOT EXISTS admin_users_block_privileged_insert
+BEFORE INSERT ON admin_users
+WHEN NEW.role_id IN ('admin','editor')
+BEGIN
+ SELECT RAISE(ABORT,'new accounts must start as Viewer and enroll MFA before promotion');
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_users_require_mfa_for_privileged_role
+BEFORE UPDATE OF role_id ON admin_users
+WHEN NEW.role_id IN ('owner','admin','editor')
+ AND OLD.role_id<>NEW.role_id
+ AND NOT EXISTS (
+   SELECT 1 FROM admin_user_mfa m
+   WHERE m.user_id=NEW.user_id AND m.enabled=1 AND m.secret_ciphertext IS NOT NULL
+ )
+BEGIN
+ SELECT RAISE(ABORT,'MFA must be enabled before assigning a privileged role');
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_user_mfa_prevent_privileged_disable
+BEFORE UPDATE OF enabled ON admin_user_mfa
+WHEN NEW.enabled=0
+ AND EXISTS (
+   SELECT 1 FROM admin_users u
+   WHERE u.user_id=OLD.user_id AND u.role_id IN ('owner','admin','editor')
+ )
+BEGIN
+ SELECT RAISE(ABORT,'privileged users must be demoted before MFA is disabled');
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_user_mfa_prevent_privileged_delete
+BEFORE DELETE ON admin_user_mfa
+WHEN EXISTS (
+  SELECT 1 FROM admin_users u
+  WHERE u.user_id=OLD.user_id AND u.role_id IN ('owner','admin','editor')
+)
+BEGIN
+ SELECT RAISE(ABORT,'privileged users must be demoted before MFA is removed');
+END;
+
 CREATE TRIGGER IF NOT EXISTS admin_users_block_bootstrap_owner_delete
 BEFORE DELETE ON admin_users
 WHEN OLD.user_id='owner'
@@ -208,3 +277,82 @@ END;
 
 -- Owner permission immutability is installed by L10 migration after legacy permission seeding.
 
+
+-- Keep the bootstrap Owner's legacy singleton state and L10 state synchronized in both directions.
+-- This makes a code-only emergency rollback safe and allows a later L10 re-deploy after Owner changes
+-- made while the legacy Worker is temporarily active.
+CREATE TRIGGER IF NOT EXISTS admin_config_sync_owner_credential
+AFTER UPDATE OF password_hash ON admin_config
+WHEN EXISTS (SELECT 1 FROM admin_users WHERE user_id='owner' AND enabled=1 AND role_id='owner')
+BEGIN
+  UPDATE admin_user_credentials
+  SET password_hash=NEW.password_hash,password_changed_at=unixepoch()*1000,force_password_change=0
+  WHERE user_id='owner';
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_mfa_config_block_owner_disable
+BEFORE UPDATE OF enabled ON admin_mfa_config
+WHEN NEW.enabled=0
+ AND EXISTS (SELECT 1 FROM admin_users WHERE user_id='owner' AND enabled=1 AND role_id='owner')
+BEGIN
+  SELECT RAISE(ABORT,'bootstrap Owner MFA cannot be disabled');
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_mfa_config_block_owner_delete
+BEFORE DELETE ON admin_mfa_config
+WHEN EXISTS (SELECT 1 FROM admin_users WHERE user_id='owner' AND enabled=1 AND role_id='owner')
+BEGIN
+  SELECT RAISE(ABORT,'bootstrap Owner MFA configuration cannot be deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_mfa_config_sync_owner_state
+AFTER UPDATE OF enabled,secret_ciphertext,last_totp_counter ON admin_mfa_config
+WHEN EXISTS (SELECT 1 FROM admin_user_mfa WHERE user_id='owner')
+BEGIN
+  UPDATE admin_user_mfa
+  SET enabled=NEW.enabled,
+      secret_ciphertext=NEW.secret_ciphertext,
+      last_totp_counter=CASE
+        WHEN OLD.secret_ciphertext IS NOT NEW.secret_ciphertext THEN NEW.last_totp_counter
+        ELSE MAX(last_totp_counter,NEW.last_totp_counter)
+      END,
+      updated_at=NEW.updated_at
+  WHERE user_id='owner';
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_mfa_recovery_codes_sync_owner_insert
+AFTER INSERT ON admin_mfa_recovery_codes
+BEGIN
+  INSERT OR IGNORE INTO admin_user_mfa_recovery_codes(user_id,code_hash,created_at,used_at)
+  VALUES('owner',NEW.code_hash,NEW.created_at,NEW.used_at);
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_mfa_recovery_codes_sync_owner_use
+AFTER UPDATE OF used_at ON admin_mfa_recovery_codes
+WHEN NEW.used_at IS NOT NULL
+BEGIN
+  UPDATE admin_user_mfa_recovery_codes
+  SET used_at=COALESCE(used_at,NEW.used_at)
+  WHERE user_id='owner' AND code_hash=NEW.code_hash;
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_mfa_recovery_codes_sync_owner_delete
+AFTER DELETE ON admin_mfa_recovery_codes
+BEGIN
+  DELETE FROM admin_user_mfa_recovery_codes
+  WHERE user_id='owner' AND code_hash=OLD.code_hash;
+END;
+
+
+-- Legacy Worker inserts only the original session columns. Fill L10 metadata so an Owner
+-- session created during an emergency rollback remains inspectable after L10 is re-deployed.
+CREATE TRIGGER IF NOT EXISTS admin_sessions_fill_l10_metadata
+AFTER INSERT ON admin_sessions
+WHEN NEW.session_id IS NULL
+BEGIN
+  UPDATE admin_sessions
+  SET session_id=lower(hex(randomblob(16))),
+      created_at=CASE WHEN CAST(COALESCE(NEW.created_at,0) AS INTEGER)=0 THEN CAST(strftime('%s','now') AS INTEGER)*1000 ELSE NEW.created_at END,
+      last_seen=CASE WHEN CAST(COALESCE(NEW.last_seen,0) AS INTEGER)=0 THEN CAST(strftime('%s','now') AS INTEGER)*1000 ELSE NEW.last_seen END
+  WHERE token_hash=NEW.token_hash;
+END;
