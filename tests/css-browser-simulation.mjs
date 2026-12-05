@@ -73,8 +73,50 @@ try {
     assert.equal(home.cssLink, true);
     await page.evaluate(() => document.querySelector(".empty-state").classList.add("is-visible"));
     assert.equal(await page.locator(".empty-state").evaluate(el => getComputedStyle(el).display), "block");
-    await page.evaluate(() => document.querySelector(".links")?.classList.add("menu-open"));
-    if (viewport.width <= 600) assert.equal(await page.locator(".links").evaluate(el => getComputedStyle(el).display), "flex");
+    const homeInteractions = await page.evaluate(() => {
+      const brokenAnchors = [...document.querySelectorAll('a[href^="#"]')].map(a => a.getAttribute("href")).filter(href => href && href !== "#" && !document.getElementById(href.slice(1)));
+      const language = document.querySelector("#regal-language-toggle");
+      const whatsapp = document.querySelector(".whatsapp-float");
+      const langRect = language?.getBoundingClientRect();
+      const whatsappRect = whatsapp?.getBoundingClientRect();
+      return {
+        themeColor: document.querySelector('meta[name="theme-color"]')?.content,
+        brokenAnchors,
+        floatingControlsMatch: !!langRect && !!whatsappRect && Math.abs(langRect.width - whatsappRect.width) < 1 && Math.abs(langRect.height - whatsappRect.height) < 1 && Math.abs(langRect.bottom - whatsappRect.bottom) < 1,
+        floatingControlsOpposite: !!langRect && !!whatsappRect && langRect.left < innerWidth / 2 && whatsappRect.left > innerWidth / 2
+      };
+    });
+    assert.equal(homeInteractions.themeColor, "#ffffff");
+    assert.deepEqual(homeInteractions.brokenAnchors, []);
+    assert.equal(homeInteractions.floatingControlsMatch, true);
+    assert.equal(homeInteractions.floatingControlsOpposite, true);
+    await page.evaluate(() => {
+      document.addEventListener("click", e => {
+        const navLink = e.target.closest('.links a[href^="#"]');
+        if (navLink) { document.querySelector(".links")?.classList.remove("menu-open"); return; }
+        const button = e.target.closest("[data-rh-action]");
+        if (!button) return;
+        const action = button.getAttribute("data-rh-action");
+        if (action === "menu-toggle") document.querySelector(".links")?.classList.toggle("menu-open");
+        else if (action === "search-properties") window.filterProperties?.();
+        else if (action === "contact-send") window.sendContact?.(button.form);
+      });
+    });
+    if (viewport.width <= 600) {
+      await page.locator('[data-rh-action="menu-toggle"]').click();
+      assert.equal(await page.locator(".links").evaluate(el => el.classList.contains("menu-open")), true);
+      assert.equal(await page.locator(".links").evaluate(el => getComputedStyle(el).display), "flex");
+      await page.locator('.links a[href="#properties"]').click();
+      assert.equal(await page.locator(".links").evaluate(el => el.classList.contains("menu-open")), false);
+    }
+    await page.locator("#regal-language-toggle").click();
+    assert.equal(await page.locator("html").getAttribute("lang"), "en");
+    await page.locator("#regal-language-toggle").click();
+    assert.equal(await page.locator("html").getAttribute("lang"), "ar");
+    await page.evaluate(() => window.sendContact(document.querySelector(".contact-card")));
+    assert.equal(await page.locator("#contactName").evaluate(el => el.validity.valueMissing), true);
+    await page.locator('[data-rh-action="search-properties"]').click();
+    assert.equal(await page.locator(".empty-state").evaluate(el => getComputedStyle(el).display), "block");
     await page.close();
   }
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
