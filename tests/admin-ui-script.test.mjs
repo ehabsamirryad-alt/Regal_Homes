@@ -10,7 +10,9 @@ test("Admin page string decodes and every inline script parses", () => {
   const html = JSON.parse('"' + match[1] + '"');
   assert.match(html, /id="username"/);
   assert.match(html, /data-admin-panel="users"/);
-  assert.match(html, /data-admin-tab="users"/);\n  assert.match(html, /id="ownCurrentPassword"/);\n  assert.match(html, /changeOwnPassword/);
+  assert.match(html, /data-admin-tab="users"/);
+  assert.match(html, /id="ownCurrentPassword"/);
+  assert.match(html, /changeOwnPassword/);
   const scriptStart = html.indexOf("<script>");
   const scriptEnd = html.lastIndexOf("</script>");
   const scripts = scriptStart >= 0 && scriptEnd > scriptStart ? [html.slice(scriptStart + 8, scriptEnd)] : [];
