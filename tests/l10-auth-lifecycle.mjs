@@ -256,6 +256,8 @@ assert.equal(ownerPasswordMirror[0]?.result, "MATCH", "bootstrap owner password 
 pass("bootstrap owner password change atomically mirrors the legacy rollback credential");
 
 while (Math.floor(Date.now() / 30000) <= ownerLogin.counter) await new Promise(resolve => setTimeout(resolve, 250));
+// Earlier lifecycle phases intentionally exercise many password logins; clear only the disposable lab login buckets so the owner re-authentication assertion tests password/MFA rather than inheriting unrelated test traffic.
+localD1Execute("DELETE FROM api_rate_limits WHERE bucket_key LIKE 'l10-login:%' OR bucket_key LIKE 'l10-login-user:%'");
 const ownerAfterPasswordChange = jar();
 const ownerSecondLogin = await login("owner", "Strong-Owner-789!", ownerAfterPasswordChange);
 assert.equal(ownerSecondLogin.data.mfaVerified, true);
