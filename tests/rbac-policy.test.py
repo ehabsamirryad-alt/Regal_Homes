@@ -2,8 +2,11 @@ import sqlite3
 from pathlib import Path
 
 schema = Path("database/schema.sql").read_text(encoding="utf-8")
+sentinel_migration = Path("database/sentinel-activity.sql").read_text(encoding="utf-8")
 db = sqlite3.connect(":memory:")
 db.executescript(schema)
+db.executescript(sentinel_migration)
+db.executescript(sentinel_migration)
 db.execute("INSERT INTO admin_config(id,password_hash) VALUES(1,?)", ("fixture-hash",))
 owner = db.execute("SELECT role_id,enabled FROM admin_users WHERE user_id='owner'").fetchone()
 assert owner == ("owner", 1), owner
