@@ -145,3 +145,32 @@ jobs:
         run: |
           if [ -f /tmp/regal-rbac-lab-worker.pid ]; then kill "$(cat /tmp/regal-rbac-lab-worker.pid)" 2>/dev/null || true; fi
           rm -f /dev/shm/regal-l8-credentials.json /dev/shm/regal-l8-seed.sql /tmp/regal-rbac-report.json /tmp/regal-l10-auth-report.json
+
+
+  browser-compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22.12.0"
+      - name: Install pinned Playwright test runner
+        run: npm install --no-save --no-package-lock playwright@1.58.2
+      - name: Install Chromium, Firefox and WebKit browser engines
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Run public and admin responsive UI checks in three browser engines
+        run: node tests/css-browser-simulation.mjs
+      - name: Upload browser screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: regal-homes-browser-audit-${{ github.run_id }}
+          path: artifacts/ui-audit/
+          if-no-files-found: warn
+          retention-days: 7
