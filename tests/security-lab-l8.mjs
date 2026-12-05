@@ -180,15 +180,15 @@ assert(badEnrollConfirm.response.status === 401, "MFA enrollment rejects an inva
 const enrollmentCode = await totpAt(decodeBase32(enrollmentSecret), enrollmentCounter);
 const enrollmentConfirm = await call("/api/admin/mfa/enroll/confirm", { method: "POST", body: { code: enrollmentCode } });
 assert(enrollmentConfirm.response.status === 200 && Array.isArray(enrollmentConfirm.data.recoveryCodes) && enrollmentConfirm.data.recoveryCodes.length === 10, "MFA enrollment activates only after valid TOTP and creates ten recovery codes");
+await startLogin();
+const postEnrollLoginCounter = Math.max(Math.floor(Date.now() / 30000), enrollmentCounter + 1);
+const postEnrollLogin = await verify(await totpAt(decodeBase32(enrollmentSecret), postEnrollLoginCounter));
+assert(postEnrollLogin.response.status === 200 && postEnrollLogin.data.ok === true, "newly enrolled MFA secret is required for the next login");
 const enrolledStatus = await call("/api/admin/mfa/status");
 assert(enrolledStatus.response.status === 200 && enrolledStatus.data.enabled === true && enrolledStatus.data.recoveryCodesRemaining === 10, "MFA status reflects enabled state and recovery-code inventory");
 const duplicateEnroll = await call("/api/admin/mfa/enroll/start", { method: "POST", body: { password: credentials.password }, ip: "198.51.100.34" });
 assert(duplicateEnroll.response.status === 409, "already-enabled MFA cannot be enrolled a second time");
 
-await startLogin();
-const postEnrollLoginCounter = Math.max(Math.floor(Date.now() / 30000), enrollmentCounter + 1);
-const postEnrollLogin = await verify(await totpAt(decodeBase32(enrollmentSecret), postEnrollLoginCounter));
-assert(postEnrollLogin.response.status === 200 && postEnrollLogin.data.ok === true, "newly enrolled MFA secret is required for the next login");
 const beforeDeviceRevoke = await call("/api/admin/security");
 const syntheticDevice = beforeDeviceRevoke.data.devices?.find(device => !device.revoked);
 assert(beforeDeviceRevoke.response.status === 200 && typeof syntheticDevice?.id === "string", "authenticated security inventory exposes the synthetic trusted device");
