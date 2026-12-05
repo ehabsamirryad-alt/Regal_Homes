@@ -143,12 +143,31 @@ const unauthDeviceRevoke = await call("/api/admin/security/device/revoke", { met
 assert(unauthDeviceRevoke.response.status === 401, "trusted-device revocation requires an authenticated admin session");
 
 await startLogin();
-const enrollmentLoginCounter = Math.max(Math.floor(Date.now() / 30000), currentCounter + 1);
-const enrollmentLogin = await verify(await totpAt(decodeBase32(credentials.totpSecret), enrollmentLoginCounter));
+const enrollmentLogin = await verify(credentials.recoveryCodeForSettings);
 assert(enrollmentLogin.response.status === 200 && enrollmentLogin.data.ok === true, "admin session is established with the original MFA secret before testing settings");
 const wrongEnrollPassword = await call("/api/admin/mfa/enroll/start", { method: "POST", body: { password: "wrong synthetic password" }, ip: "198.51.100.31" });
 assert(wrongEnrollPassword.response.status === 401, "MFA enrollment requires re-authentication with the current admin password");
-const enrollmentStart = await call("/api/admin/mfa/enroll/start", { method: "POST", body: { password: credentials.password }, ip: "198.51.100.32" });
+const alreadyEnabledEnroll = await call("/api/admin/mfa/enroll/start", { method: "POST", body: { password: credentials.password }, ip: "198.51.100.32" });
+assert(alreadyEnabledEnroll.response.status === 409, "MFA cannot be enrolled again while already enabled");
+
+const disableCurrentCounter = Math.floor(Date.now() / 30000);
+const disableCounter = Math.max(disableCurrentCounter, currentCounter + 1);
+const disableAcceptedCodes = new Set(await Promise.all([disableCurrentCounter - 1, disableCurrentCounter, disableCurrentCounter + 1].map(counter => totpAt(decodeBase32(credentials.totpSecret), counter))));
+let invalidDisableCode = "000000";
+while (disableAcceptedCodes.has(invalidDisableCode)) invalidDisableCode = String((Number(invalidDisableCode) + 1) % 1000000).padStart(6, "0");
+const wrongDisablePassword = await call("/api/admin/mfa/disable", { method: "POST", body: { password: "wrong synthetic password", code: invalidDisableCode } });
+assert(wrongDisablePassword.response.status === 401, "MFA disable rejects an incorrect current admin password");
+const wrongDisableCode = await call("/api/admin/mfa/disable", { method: "POST", body: { password: credentials.password, code: invalidDisableCode } });
+assert(wrongDisableCode.response.status === 401, "MFA disable rejects an invalid or unverified current TOTP");
+const disableCode = await totpAt(decodeBase32(credentials.totpSecret), disableCounter);
+const disableMfa = await call("/api/admin/mfa/disable", { method: "POST", body: { password: credentials.password, code: disableCode } });
+assert(disableMfa.response.status === 200 && disableMfa.data.enabled === false, "MFA disable requires password plus current TOTP and succeeds only in the synthetic lab");
+const sessionAfterMfaDisable = await call("/api/admin/security");
+assert(sessionAfterMfaDisable.response.status === 401, "disabling MFA revokes every existing admin session");
+const loginWithoutMfa = await call("/api/admin/login", { method: "POST", body: { password: credentials.password }, cookies: false });
+assert(loginWithoutMfa.response.status === 200 && loginWithoutMfa.data.mfaRequired !== true && cookieMap.has("rh_session"), "password-only session is possible only after MFA is explicitly disabled in the synthetic lab");
+
+const enrollmentStart = await call("/api/admin/mfa/enroll/start", { method: "POST", body: { password: credentials.password }, ip: "198.51.100.33" });
 assert(enrollmentStart.response.status === 200 && typeof enrollmentStart.data.secret === "string", "MFA enrollment creates a time-limited pending secret");
 const enrollmentSecret = enrollmentStart.data.secret;
 const enrollmentCounter = Math.floor(Date.now() / 30000);
@@ -160,40 +179,16 @@ assert(badEnrollConfirm.response.status === 401, "MFA enrollment rejects an inva
 const enrollmentCode = await totpAt(decodeBase32(enrollmentSecret), enrollmentCounter);
 const enrollmentConfirm = await call("/api/admin/mfa/enroll/confirm", { method: "POST", body: { code: enrollmentCode } });
 assert(enrollmentConfirm.response.status === 200 && Array.isArray(enrollmentConfirm.data.recoveryCodes) && enrollmentConfirm.data.recoveryCodes.length === 10, "MFA enrollment activates only after valid TOTP and creates ten recovery codes");
+const freshRecoveryCode = enrollmentConfirm.data.recoveryCodes[0];
+await startLogin();
+const postEnrollLoginCounter = Math.max(Math.floor(Date.now() / 30000), enrollmentCounter + 1);
+const postEnrollLogin = await verify(await totpAt(decodeBase32(enrollmentSecret), postEnrollLoginCounter));
+assert(postEnrollLogin.response.status === 200 && postEnrollLogin.data.ok === true, "newly enrolled MFA secret is required for the next login");
 const enrolledStatus = await call("/api/admin/mfa/status");
 assert(enrolledStatus.response.status === 200 && enrolledStatus.data.enabled === true && enrolledStatus.data.recoveryCodesRemaining === 10, "MFA status reflects enabled state and recovery-code inventory");
-const duplicateEnroll = await call("/api/admin/mfa/enroll/start", { method: "POST", body: { password: credentials.password }, ip: "198.51.100.33" });
+const duplicateEnroll = await call("/api/admin/mfa/enroll/start", { method: "POST", body: { password: credentials.password }, ip: "198.51.100.34" });
 assert(duplicateEnroll.response.status === 409, "already-enabled MFA cannot be enrolled a second time");
 
-const wrongDisablePassword = await call("/api/admin/mfa/disable", { method: "POST", body: { password: "wrong synthetic password", code: enrollmentCode } });
-assert(wrongDisablePassword.response.status === 401, "MFA disable rejects an incorrect current admin password");
-const disableCurrentCounter = Math.floor(Date.now() / 30000);
-const disableCounter = Math.max(disableCurrentCounter, enrollmentCounter + 1);
-const disableAcceptedCodes = new Set(await Promise.all([disableCurrentCounter - 1, disableCurrentCounter, disableCurrentCounter + 1].map(counter => totpAt(decodeBase32(enrollmentSecret), counter))));
-let invalidDisableCode = "000000";
-while (disableAcceptedCodes.has(invalidDisableCode)) invalidDisableCode = String((Number(invalidDisableCode) + 1) % 1000000).padStart(6, "0");
-const wrongDisableCode = await call("/api/admin/mfa/disable", { method: "POST", body: { password: credentials.password, code: invalidDisableCode } });
-assert(wrongDisableCode.response.status === 401, "MFA disable rejects an invalid or unverified current TOTP");
-const disableCode = await totpAt(decodeBase32(enrollmentSecret), disableCounter);
-const disableMfa = await call("/api/admin/mfa/disable", { method: "POST", body: { password: credentials.password, code: disableCode } });
-assert(disableMfa.response.status === 200 && disableMfa.data.enabled === false, "MFA disable requires password plus current TOTP and succeeds only in the synthetic lab");
-const sessionAfterMfaDisable = await call("/api/admin/security");
-assert(sessionAfterMfaDisable.response.status === 401, "disabling MFA revokes every existing admin session");
-const loginWithoutMfa = await call("/api/admin/login", { method: "POST", body: { password: credentials.password }, cookies: false });
-assert(loginWithoutMfa.response.status === 200 && loginWithoutMfa.data.mfaRequired !== true && cookieMap.has("rh_session"), "password-only session is possible only after MFA is explicitly disabled in the synthetic lab");
-
-const reEnrollStart = await call("/api/admin/mfa/enroll/start", { method: "POST", body: { password: credentials.password }, ip: "198.51.100.34" });
-assert(reEnrollStart.response.status === 200 && typeof reEnrollStart.data.secret === "string", "MFA can be securely re-enrolled after the synthetic disable flow");
-const reEnrollSecret = reEnrollStart.data.secret;
-const reEnrollCounter = Math.floor(Date.now() / 30000);
-const reEnrollCode = await totpAt(decodeBase32(reEnrollSecret), reEnrollCounter);
-const reEnrollConfirm = await call("/api/admin/mfa/enroll/confirm", { method: "POST", body: { code: reEnrollCode } });
-assert(reEnrollConfirm.response.status === 200 && reEnrollConfirm.data.recoveryCodes?.length === 10, "MFA re-enrollment restores second-factor protection and fresh recovery codes");
-
-await startLogin();
-const postEnrollLoginCounter = Math.max(Math.floor(Date.now() / 30000), reEnrollCounter + 1);
-const postEnrollLogin = await verify(await totpAt(decodeBase32(reEnrollSecret), postEnrollLoginCounter));
-assert(postEnrollLogin.response.status === 200 && postEnrollLogin.data.ok === true, "newly enrolled MFA secret is required for the next login");
 const beforeDeviceRevoke = await call("/api/admin/security");
 const syntheticDevice = beforeDeviceRevoke.data.devices?.find(device => !device.revoked);
 assert(beforeDeviceRevoke.response.status === 200 && typeof syntheticDevice?.id === "string", "authenticated security inventory exposes the synthetic trusted device");
@@ -206,9 +201,8 @@ if (syntheticDevice?.id) {
   assert(false, "trusted-device lifecycle test has a synthetic device to revoke");
 }
 await startLogin();
-const freshLoginCounter = Math.max(Math.floor(Date.now() / 30000), postEnrollLoginCounter + 1);
-const freshLogin = await verify(await totpAt(decodeBase32(reEnrollSecret), freshLoginCounter));
-assert(freshLogin.response.status === 200 && freshLogin.data.ok === true, "device re-enrollment still requires the current MFA secret");
+const freshLogin = await verify(freshRecoveryCode);
+assert(freshLogin.response.status === 200 && freshLogin.data.ok === true, "device re-enrollment still requires a valid one-time MFA recovery code");
 const freshDeviceAccess = await call("/api/admin/security");
 assert(freshDeviceAccess.response.status === 200, "fresh MFA login enrolls a new trusted device after revocation");
 const revokedDeviceStillRevoked = freshDeviceAccess.data.devices?.some(device => device.id === syntheticDevice.id && Number(device.revoked) === 1);
