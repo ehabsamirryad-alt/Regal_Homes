@@ -116,7 +116,6 @@ try {
     await adminPage.close();
   }
   assert.deepEqual(violations, []);
-  console.log(JSON.stringify({ status: "passed", engine: engineName, viewports: ["1440x900", "390x844"], admin: adminStyles, cspViolations: violations.length }));
 } finally {
   await browser.close();
 }
