@@ -29,6 +29,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
@@ -81,3 +82,26 @@ jobs:
           set -euo pipefail
           python -m pip install --disable-pip-version-check zizmor
           zizmor --no-exit-codes .github/workflows
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: "1.25.5"
+      - name: Scan full Git history for accidentally committed secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          GOBIN=/tmp/aegis-bin go install github.com/gitleaks/gitleaks/v8@v8.30.1
+          /tmp/aegis-bin/gitleaks git . --redact --report-format json --report-path /tmp/aegis-gitleaks.json --exit-code 0
+          python3 - <<'PY'
+          import json, pathlib
+          p=pathlib.Path("/tmp/aegis-gitleaks.json")
+          data=json.loads(p.read_text()) if p.exists() and p.stat().st_size else []
+          print(f"Gitleaks redacted findings: {len(data) if isinstance(data,list) else 'see JSON report'}")
+          PY
+      - name: Publish redacted secret-scan evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: aegis-gitleaks-${{ github.run_id }}
+          path: /tmp/aegis-gitleaks.json
+          if-no-files-found: ignore
+          retention-days: 14
