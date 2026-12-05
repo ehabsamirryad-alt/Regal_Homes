@@ -143,8 +143,7 @@ const unauthDeviceRevoke = await call("/api/admin/security/device/revoke", { met
 assert(unauthDeviceRevoke.response.status === 401, "trusted-device revocation requires an authenticated admin session");
 
 await startLogin();
-const enrollmentLoginCounter = Math.max(Math.floor(Date.now() / 30000), currentCounter + 1);
-const enrollmentLogin = await verify(await totpAt(decodeBase32(credentials.totpSecret), enrollmentLoginCounter));
+const enrollmentLogin = await verify(credentials.recoveryCodeForSettings);
 assert(enrollmentLogin.response.status === 200 && enrollmentLogin.data.ok === true, "admin session is established with the original MFA secret before testing settings");
 const wrongEnrollPassword = await call("/api/admin/mfa/enroll/start", { method: "POST", body: { password: "wrong synthetic password" }, ip: "198.51.100.31" });
 assert(wrongEnrollPassword.response.status === 401, "MFA enrollment requires re-authentication with the current admin password");
@@ -152,7 +151,7 @@ const alreadyEnabledEnroll = await call("/api/admin/mfa/enroll/start", { method:
 assert(alreadyEnabledEnroll.response.status === 409, "MFA cannot be enrolled again while already enabled");
 
 const disableCurrentCounter = Math.floor(Date.now() / 30000);
-const disableCounter = Math.max(disableCurrentCounter, enrollmentLoginCounter + 1);
+const disableCounter = Math.max(disableCurrentCounter, currentCounter + 1);
 const disableAcceptedCodes = new Set(await Promise.all([disableCurrentCounter - 1, disableCurrentCounter, disableCurrentCounter + 1].map(counter => totpAt(decodeBase32(credentials.totpSecret), counter))));
 let invalidDisableCode = "000000";
 while (disableAcceptedCodes.has(invalidDisableCode)) invalidDisableCode = String((Number(invalidDisableCode) + 1) % 1000000).padStart(6, "0");
@@ -180,6 +179,7 @@ assert(badEnrollConfirm.response.status === 401, "MFA enrollment rejects an inva
 const enrollmentCode = await totpAt(decodeBase32(enrollmentSecret), enrollmentCounter);
 const enrollmentConfirm = await call("/api/admin/mfa/enroll/confirm", { method: "POST", body: { code: enrollmentCode } });
 assert(enrollmentConfirm.response.status === 200 && Array.isArray(enrollmentConfirm.data.recoveryCodes) && enrollmentConfirm.data.recoveryCodes.length === 10, "MFA enrollment activates only after valid TOTP and creates ten recovery codes");
+const freshRecoveryCode = enrollmentConfirm.data.recoveryCodes[0];
 await startLogin();
 const postEnrollLoginCounter = Math.max(Math.floor(Date.now() / 30000), enrollmentCounter + 1);
 const postEnrollLogin = await verify(await totpAt(decodeBase32(enrollmentSecret), postEnrollLoginCounter));
@@ -201,9 +201,8 @@ if (syntheticDevice?.id) {
   assert(false, "trusted-device lifecycle test has a synthetic device to revoke");
 }
 await startLogin();
-const freshLoginCounter = Math.max(Math.floor(Date.now() / 30000), postEnrollLoginCounter + 1);
-const freshLogin = await verify(await totpAt(decodeBase32(enrollmentSecret), freshLoginCounter));
-assert(freshLogin.response.status === 200 && freshLogin.data.ok === true, "device re-enrollment still requires the current MFA secret");
+const freshLogin = await verify(freshRecoveryCode);
+assert(freshLogin.response.status === 200 && freshLogin.data.ok === true, "device re-enrollment still requires a valid one-time MFA recovery code");
 const freshDeviceAccess = await call("/api/admin/security");
 assert(freshDeviceAccess.response.status === 200, "fresh MFA login enrolls a new trusted device after revocation");
 const revokedDeviceStillRevoked = freshDeviceAccess.data.devices?.some(device => device.id === syntheticDevice.id && Number(device.revoked) === 1);
