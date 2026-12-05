@@ -18,8 +18,8 @@ const sql = [
   "CREATE TABLE IF NOT EXISTS admin_mfa_enrollments (id INTEGER PRIMARY KEY CHECK(id=1), secret_ciphertext TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);",
   "CREATE TABLE IF NOT EXISTS admin_mfa_recovery_codes (code_hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL, used_at INTEGER);",
   "DELETE FROM admin_mfa_config; DELETE FROM admin_mfa_challenges; DELETE FROM admin_mfa_enrollments; DELETE FROM admin_mfa_recovery_codes;",
-  "UPDATE admin_config SET password_hash=" + q(passwordHash) + " WHERE id=1;",
-  "UPDATE admin_users SET password_hash=" + q(passwordHash) + ", active=1, role_key='owner' WHERE id=1;",
+  "INSERT OR REPLACE INTO admin_config(id,password_hash) VALUES(1," + q(passwordHash) + ");",
+  "INSERT OR REPLACE INTO admin_users(id,username,display_name,password_hash,role_key,active,created_at,updated_at) VALUES(1,'owner','Synthetic Lab Owner'," + q(passwordHash) + ",'owner',1,unixepoch()*1000,unixepoch()*1000);",
   "INSERT INTO admin_mfa_config(id,enabled,secret_ciphertext,last_totp_counter,created_at,updated_at) VALUES(1,1," + q(encryptedSecret) + ",-1,unixepoch()*1000,unixepoch()*1000);",
   ...recoveryHashes.map(hash => "INSERT INTO admin_mfa_recovery_codes(code_hash,created_at,used_at) VALUES(" + q(hash) + ",unixepoch()*1000,NULL);")
 ].join("\n");
