@@ -12,9 +12,10 @@
 - L1-L5: existing security regression and authorization checks.
 - L6: bounded input fuzzing for injection, reflection, traversal, encoding and malformed input.
 - L7: bounded read-only resilience and anonymous authorization checks.
-- L8: synthetic password login, mandatory MFA challenge, invalid TOTP rejection, valid TOTP, cookie flags, authenticated admin access, MFA status, logout revocation, one-time recovery-code acceptance and replay rejection.
+- L8: synthetic password login, cross-origin mutation rejection, mandatory MFA challenge, invalid/valid/replayed TOTP, cookie flags, trusted-device binding, authenticated admin access, MFA status, listing validation plus create/read/update/delete, anonymous mutation denial, logout revocation, and one-time recovery-code acceptance/replay rejection.
 - Source audit: Semgrep community rules refreshed at run time and zizmor workflow review.
-- Dependabot: weekly GitHub Actions dependency update proposals.
+- Dependabot: weekly GitHub Actions dependency update proposals with a seven-day cooldown.
+- Safe autofix proposals: daily Semgrep ERROR-level deterministic autofixes; a draft PR is created only after isolated regression checks pass.
 
 ## Daily learning and improvement
 The lab does not train a model on production secrets or silently rewrite its own security policy. It improves through versioned test cases, new scanner rules, vulnerability advisories, recurring regression results, and reviewed changes to this repository. Reports should preserve scanner version, rule/config revision, timestamp, finding fingerprint, severity, confidence, evidence, affected file/line, and whether the finding reproduced.
