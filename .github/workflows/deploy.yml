@@ -14,7 +14,6 @@ on:
       - "package.json"
       - "wrangler.toml"
       - "scripts/sync-homepage.mjs"
-      - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
 permissions:
