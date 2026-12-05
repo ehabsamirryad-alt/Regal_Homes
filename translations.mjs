@@ -42,7 +42,7 @@ export async function translateText(value, targetLang, fetchImpl = fetch, contac
   const sourceLang = detectTextLanguage(text);
   if (!sourceLang || sourceLang === targetLang) return text;
   const chunks = splitTranslationText(text);
-  if (chunks.length > 30) throw new Error("translation_text_too_long");
+  if (chunks.length > 50) throw new Error("translation_text_too_long");
   const translated = [];
   for (const chunk of chunks) {
     const params = new URLSearchParams({ q: chunk, langpair: sourceLang + "|" + targetLang });
