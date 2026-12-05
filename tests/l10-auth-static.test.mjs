@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
 const auth = readFileSync(new URL("../admin-auth-l10.js", import.meta.url), "utf8");
 const migration = readFileSync(new URL("../database/l10-user-identities.sql", import.meta.url), "utf8");
+const rollback = readFileSync(new URL("../database/l10-emergency-rollback.sql", import.meta.url), "utf8");
 
 test("Worker delegates every L10 authentication route before legacy route dispatch", () => {
   assert.match(worker, /import \{ handleL10Auth, resolveL10Session \} from "\.\/admin-auth-l10\.js"/);
@@ -97,4 +98,13 @@ test("Bootstrap owner rollback credentials and MFA state stay synchronized with 
   assert.match(auth, /row\.user_id === "owner"[\s\S]*UPDATE admin_mfa_recovery_codes SET used_at/);
   assert.match(auth, /current\.user_id === "owner"[\s\S]*INSERT INTO admin_mfa_config/);
   assert.match(auth, /DELETE FROM admin_mfa_recovery_codes/);
+});
+
+
+test("Emergency code rollback invalidates every session and trusted device without deleting L10 identity data", () => {
+  assert.match(rollback, /DELETE FROM admin_sessions/);
+  assert.match(rollback, /UPDATE trusted_devices SET revoked=1/);
+  assert.match(rollback, /DELETE FROM admin_user_mfa_challenges/);
+  assert.match(rollback, /DELETE FROM admin_user_mfa_enrollments/);
+  assert.doesNotMatch(rollback, /DROP TABLE|DROP COLUMN|DELETE FROM admin_user_credentials|DELETE FROM admin_user_mfa\b/);
 });
