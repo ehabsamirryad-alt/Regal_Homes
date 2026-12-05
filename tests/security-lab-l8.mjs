@@ -31,8 +31,9 @@ function absorbCookies(response) {
   }
 }
 const cookieHeader = () => [...cookieMap].map(([k,v]) => k + "=" + v).join("; ");
-async function call(path, { method = "GET", body, cookies = true, origin = base, fetchSite = "same-origin" } = {}) {
+async function call(path, { method = "GET", body, cookies = true, origin = base, fetchSite = "same-origin", ip } = {}) {
   const headers = {};
+  if (ip) headers["cf-connecting-ip"] = ip;
   if (body !== undefined) headers["content-type"] = "application/json";
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
     headers.origin = origin;
@@ -45,8 +46,9 @@ async function call(path, { method = "GET", body, cookies = true, origin = base,
   try { data = await response.json(); } catch {}
   return { response, data };
 }
+let syntheticLoginIp = 10;
 async function startLogin() {
-  const result = await call("/api/admin/login", { method: "POST", body: { password: credentials.password } });
+  const result = await call("/api/admin/login", { method: "POST", body: { password: credentials.password }, ip: `198.51.100.${syntheticLoginIp++}` });
   assert(result.response.status === 200 && result.data.mfaRequired === true, "password accepted but MFA required");
   assert(!cookieMap.has("rh_session"), "password-only login did not issue an admin session");
   assert(cookieMap.has("rh_mfa_challenge"), "short-lived MFA challenge cookie issued");
