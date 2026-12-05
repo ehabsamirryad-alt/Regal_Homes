@@ -19,7 +19,7 @@
 
 ## AEGIS visual and UX audit
 - A scheduled and PR-triggered Playwright workflow checks homepage and admin layouts in Chromium, Firefox and WebKit at desktop and mobile viewports.
-- It stores screenshots of the homepage, admin login, dashboard, security center and listings UI as short-retention evidence. These are repository-rendered pages with synthetic API responses, not authenticated recordings of production user data.
+- It stores screenshots of the homepage, admin login, dashboard, security center, listings and account views, plus axe-core WCAG A/AA reports and a human-readable UX findings report as short-retention evidence. These are repository-rendered pages with synthetic API responses, not authenticated recordings of production user data.
 
 ## Layered tests
 - `tests/security-static.mjs`: static guardrails for route authorization, CSRF, cookie flags, CSP nonces, password-hash migration, external CSS, and unsafe code patterns.
