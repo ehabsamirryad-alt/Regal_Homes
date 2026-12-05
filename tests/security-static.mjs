@@ -8,7 +8,7 @@ test("Recovery-code HMAC key is purpose-separated with HKDF",/name: "HKDF"/.test
 test("TOTP verification supports replay-counter rejection",/counter <= lastCounter/.test(mfaSource));
 test("Admin listing routes enforce sessions",/if\(p\.startsWith\("\/api\/admin\/listings"\)\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
 test("Admin security read enforces session",/if\(p==="\/api\/admin\/security"&&m==="GET"\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
-test("Admin security review enforces session",/if\(p==="\/api\/admin\/security\/review"&&m==="POST"\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
+test("Cloudflare AI dependency and AI review endpoint are fully removed",!/env\.AI|AI\.run|runSecurityAI|\/api\/admin\/security\/review/.test(s)&&!/\[ai\][\s\S]*binding\s*=\s*["\x27]AI/.test((readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8"))));
 test("Trusted device revocation enforces session",/if\(p==="\/api\/admin\/security\/device\/revoke"&&m==="POST"\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
 test("Mutations require same-origin JSON",/if\(mutation\)\{const origin=request\.headers\.get\("Origin"\)[\s\S]{0,400}origin!==u\.origin/.test(s));
 test("Session cookie flags are secure",/rh_session="\+t\+"; HttpOnly; Secure; SameSite=Strict/.test(s));

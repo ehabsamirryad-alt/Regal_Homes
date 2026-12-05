@@ -5,9 +5,6 @@ account_id = "42eb84cda28788392a3b38a684fd16cb"
 workers_dev = true
 keep_vars = true
 
-[ai]
-binding = "AI"
-
 [[d1_databases]]
 binding = "DB"
 database_name = "regal-homes-listings"
