@@ -36,7 +36,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: regal-homes-security-audit
+  group: regal-homes-security-audit-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   static-audit:
