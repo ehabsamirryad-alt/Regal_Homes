@@ -82,6 +82,7 @@ jobs:
           set -euo pipefail
           umask 077
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/schema.sql --config=wrangler.security-lab.toml
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/sentinel-activity.sql --config=wrangler.security-lab.toml
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=tests/rbac-lab-fixture.sql --config=wrangler.security-lab.toml
           node tests/seed-security-lab-admin.mjs
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=/dev/shm/regal-l8-seed.sql --config=wrangler.security-lab.toml
