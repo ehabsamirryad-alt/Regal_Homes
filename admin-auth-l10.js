@@ -86,6 +86,7 @@ export async function handleL10Auth(request, env, route) {
         await audit(env.DB, user?.user_id, "login", "denied", "invalid_credentials", now);
         return json({ error: "بيانات الدخول غير صحيحة" }, 401);
       }
+      if (!await rate(env.DB, "l10-login-user:" + await hash(username), 10, 900000)) return json({ error: "محاولات كثيرة لهذا الحساب. حاول لاحقاً." }, 429, { "retry-after": "900" });
       const verified = await verifyPasswordHash(user.password_hash, b.password);
       if (!verified.valid) {
         await audit(env.DB, user.user_id, "login", "denied", "invalid_credentials", now);
@@ -93,15 +94,17 @@ export async function handleL10Auth(request, env, route) {
       }
       if (verified.upgradedHash) await env.DB.prepare("UPDATE admin_user_credentials SET password_hash=?,password_changed_at=? WHERE user_id=? AND password_hash=?").bind(verified.upgradedHash, now, user.user_id, user.password_hash).run();
       await env.DB.prepare("DELETE FROM admin_user_mfa_challenges WHERE expires_at<=? OR consumed_at IS NOT NULL").bind(now).run();
+      const previousSession = cookie(request, "rh_session");
+      if (previousSession) await env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now, await hash(previousSession)).run();
       if (Number(user.mfa_enabled) === 1) {
         const challenge = token(), challengeHash = await hash(challenge);
         await env.DB.prepare("INSERT INTO admin_user_mfa_challenges(token_hash,user_id,created_at,expires_at,attempts,ip,consumed_at) VALUES(?,?,?,?,0,?,NULL)").bind(challengeHash, user.user_id, now, now + 300000, ip).run();
         await audit(env.DB, user.user_id, "mfa_challenge", "challenge", "password_accepted", now);
-        return json({ ok: true, mfaRequired: true }, 200, { "set-cookie": cookieHeader("rh_user_mfa_challenge", challenge, 300) });
+        return json({ ok: true, mfaRequired: true }, 200, { "set-cookie": [cookieHeader("rh_user_mfa_challenge", challenge, 300), clearCookie("rh_session"), clearCookie("rh_mfa_challenge")] });
       }
       const cookies = await createBoundSession(request, env, user.user_id, false, now);
       await audit(env.DB, user.user_id, "login", "success", "password_only", now);
-      return json({ ok: true, mfaRequired: false, forcePasswordChange: Number(user.force_password_change) === 1 }, 200, { "set-cookie": cookies });
+      return json({ ok: true, mfaRequired: false, forcePasswordChange: Number(user.force_password_change) === 1 }, 200, { "set-cookie": [...cookies, clearCookie("rh_mfa_challenge")] });
     } catch (error) {
       if (String(error?.message) === "D1_ERROR" || /no such table|no such column/i.test(String(error?.message))) return json({ error: "L10 schema is not installed in this environment; legacy login fallback is intentionally blocked." }, 503);
       return json({ error: "تعذر إكمال تسجيل الدخول. لم يتم إنشاء جلسة." }, 503);
@@ -149,9 +152,10 @@ export async function handleL10Auth(request, env, route) {
     }
   }
   if (path === "/api/admin/logout" && method === "POST") {
-    const raw = cookie(request, "rh_session");
-    if (raw) await env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(Date.now(), await hash(raw)).run().catch(() => {});
-    return json({ ok: true }, 200, { "set-cookie": [clearCookie("rh_session"), clearCookie("rh_mfa_challenge"), clearCookie("rh_user_mfa_challenge")] });
+    const raw = cookie(request, "rh_session"), device = cookie(request, "rh_device"), now = Date.now();
+    if (raw) await env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now, await hash(raw)).run().catch(() => {});
+    if (device) { const deviceHash = await hash(device); await env.DB.prepare("UPDATE trusted_devices SET revoked=1 WHERE token_hash=? AND revoked=0").bind(deviceHash).run().catch(() => {}); await env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE device_token_hash=? AND revoked_at IS NULL").bind(now, deviceHash).run().catch(() => {}); }
+    return json({ ok: true }, 200, { "set-cookie": [clearCookie("rh_session"), clearCookie("rh_device"), clearCookie("rh_mfa_challenge"), clearCookie("rh_user_mfa_challenge")] });
   }
   if (path === "/api/admin/password/change" && method === "POST") {
     const current = await resolveL10Session(request, env);
@@ -220,6 +224,7 @@ export async function handleL10Auth(request, env, route) {
       }
       if (b.resetMfa === true) {
         await env.DB.batch([
+          env.DB.prepare("UPDATE admin_users SET role_id='viewer',updated_at=? WHERE user_id=? AND role_id IN ('admin','editor')").bind(Date.now(), targetId),
           env.DB.prepare("UPDATE admin_user_mfa SET enabled=0,secret_ciphertext=NULL,last_totp_counter=-1,updated_at=? WHERE user_id=?").bind(Date.now(), targetId),
           env.DB.prepare("DELETE FROM admin_user_mfa_recovery_codes WHERE user_id=?").bind(targetId),
           env.DB.prepare("DELETE FROM admin_user_mfa_enrollments WHERE user_id=?").bind(targetId),
