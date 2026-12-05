@@ -1,5 +1,13 @@
 name: REGAL HOMES isolated security lab
 on:
+  push:
+    branches: [main]
+    paths:
+      - "worker.js"
+      - "tests/**"
+      - "scripts/d1-backup-crypto.mjs"
+      - "wrangler.security-lab.toml"
+      - ".github/workflows/isolated-security-lab.yml"
   workflow_dispatch:
   schedule:
     - cron: "17 5 * * *"
