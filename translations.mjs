@@ -43,7 +43,12 @@ export async function translateText(value, targetLang, env = {}) {
   const sourceLang = detectTextLanguage(text);
   if (!sourceLang || sourceLang === targetLang) return text;
   if (!env?.AI || typeof env.AI.run !== "function") throw new Error("translation_ai_unavailable");
-  const chunks = splitTranslationText(text);
+  const protectedTerms = sourceLang === "ar"
+    ? [{ pattern: /مدينتي/g, token: "ZXQREGALPLACEZEROQXZ", replacement: "Madinaty" }, { pattern: /القاهرة الجديدة/g, token: "ZXQREGALPLACEONEQXZ", replacement: "New Cairo" }]
+    : [{ pattern: /\\bMadinaty\\b/gi, token: "ZXQREGALPLACEZEROQXZ", replacement: "مدينتي" }, { pattern: /\\bNew Cairo\\b/gi, token: "ZXQREGALPLACEONEQXZ", replacement: "القاهرة الجديدة" }];
+  let protectedText = text;
+  for (const term of protectedTerms) protectedText = protectedText.replace(term.pattern, term.token);
+  const chunks = splitTranslationText(protectedText);
   if (chunks.length > MAX_TRANSLATION_CHUNKS) throw new Error("translation_text_too_long");
   const clean = value => String(value || "").replace(/<[^>]*>/g, "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").trim();
   const translated = [];
@@ -57,7 +62,9 @@ export async function translateText(value, targetLang, env = {}) {
     if (typeof translatedText !== "string" || !translatedText.trim()) throw new Error("translation_ai_empty_response");
     translated.push(clean(translatedText));
   }
-  return translated.join("");
+  let output = translated.join("");
+  for (const term of protectedTerms) output = output.split(term.token).join(term.replacement);
+  return output;
 }
 
 async function sha256(value) {
