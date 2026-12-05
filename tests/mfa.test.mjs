@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { base32Encode, createTotpSecret, totpAt, verifyTotp, encryptTotpSecret, decryptTotpSecret, createRecoveryCodes, hashRecoveryCode, totpUri } from "../mfa.js";
+import { base32Encode, createTotpSecret, totpAt, verifyTotp, encryptTotpSecret, decryptTotpSecret, createRecoveryCodes, hashRecoveryCode, totpUri, encryptSessionMetadata, decryptSessionMetadata } from "../mfa.js";
 
 test("RFC 6238 TOTP uses six digit codes", async () => {
   const secret = new TextEncoder().encode("12345678901234567890");
@@ -34,6 +34,18 @@ test("encrypted TOTP secret round-trips and rejects tampering and malformed payl
   await assert.rejects(() => decryptTotpSecret(encrypted.slice(0, -2) + "aa", key));
   await assert.rejects(() => decryptTotpSecret("v1.%%% .abc", key));
   await assert.rejects(() => encryptTotpSecret("secret", Buffer.alloc(16).toString("base64")));
+});
+test("session metadata is AES-GCM encrypted with a purpose-derived key and authenticated on decrypt", async () => {
+  const key = Buffer.alloc(32, 11).toString("base64");
+  const metadata = { ip: "203.0.113.42", userAgent: "Synthetic Browser/1.0" };
+  const encrypted = await encryptSessionMetadata(metadata, key);
+  assert.match(encrypted, /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+  assert.doesNotMatch(encrypted, /203\.0\.113\.42|Synthetic Browser/);
+  assert.deepEqual(await decryptSessionMetadata(encrypted, key), metadata);
+  await assert.rejects(() => decryptSessionMetadata(encrypted, Buffer.alloc(32, 12).toString("base64")));
+  await assert.rejects(() => decryptSessionMetadata(encrypted.slice(0, -2) + "aa", key));
+  assert.equal(await encryptSessionMetadata(metadata, null), null);
+  assert.equal(await decryptSessionMetadata(null, null), null);
 });
 test("recovery codes are unique, normalized and keyed with a purpose-derived HMAC key", async () => {
   const codes = createRecoveryCodes(10);
