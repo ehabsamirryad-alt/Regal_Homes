@@ -47,8 +47,7 @@ ALTER TABLE admin_sessions ADD COLUMN user_id INTEGER;
 ALTER TABLE admin_sessions ADD COLUMN session_id TEXT;
 ALTER TABLE admin_sessions ADD COLUMN created_at INTEGER;
 ALTER TABLE admin_sessions ADD COLUMN last_seen INTEGER;
-ALTER TABLE admin_sessions ADD COLUMN ip TEXT;
-ALTER TABLE admin_sessions ADD COLUMN user_agent TEXT;
+ALTER TABLE admin_sessions ADD COLUMN metadata_ciphertext TEXT;
 
 UPDATE admin_sessions
 SET user_id=1,
