@@ -58,6 +58,7 @@ test("Scheduled maintenance prunes public visit telemetry after 90 days",s.inclu
 test("Scheduled maintenance prunes expired login rate-limit records",s.includes("DELETE FROM login_attempts WHERE window_start<?")&&s.includes("DELETE FROM admin_login_attempts WHERE window_start<? AND blocked_until<?"));
 test("Deterministic security scoring correlates probes, login failures, MFA failures and unauthorized admin attempts",s.includes("AS risk_score")&&s.includes("mfa_verification_failed")&&s.includes("unauthorized_security_access")&&s.includes("HAVING risk_score>=10"));
 test("Security risk scoring only emits alerts and never automatically bans an IP",s.includes("دون حظر تلقائي")&&s.includes("VALUES('automated_behavior_suspected',?,?,'security-monitor',?,?)"));
+test("Security monitor failures are visible in Worker observability logs",s.includes("security_scheduled_failure")&&s.includes("security_event_persist_failed")&&s.includes("security_scheduled_handler_failure"));
 const warnings=[];
 if(/style-src[^;]*'unsafe-inline'/.test(s))warnings.push("Inline styles remain allowed; this is limited to CSS. Consider externalizing styles later.");
 const iterations=[...s.matchAll(/iterations\s*:\s*(\d+)/g)].map(x=>Number(x[1]));if(iterations.some(x=>x>100000))warnings.push("A PBKDF2 derivation exceeds the Cloudflare Workers WebCrypto limit of 100,000 iterations.");
