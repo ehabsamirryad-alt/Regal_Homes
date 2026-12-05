@@ -93,13 +93,14 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/schema.sql --config=wrangler.security-lab.toml
+          # Boot the actual Worker against a production-shaped legacy D1, then apply the same additive migration order planned for production.
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=tests/legacy-production-schema.sql --config=wrangler.security-lab.toml
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/rbac-session-revocation.sql --config=wrangler.security-lab.toml
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/sentinel-activity.sql --config=wrangler.security-lab.toml
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/l10-user-identities.sql --config=wrangler.security-lab.toml
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=tests/rbac-lab-fixture.sql --config=wrangler.security-lab.toml
           node tests/seed-security-lab-admin.mjs
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=/dev/shm/regal-l8-seed.sql --config=wrangler.security-lab.toml
-          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/l10-user-identities.sql --config=wrangler.security-lab.toml
-          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/l10-user-identities.sql --config=wrangler.security-lab.toml
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=tests/rbac-session-fixture.sql --config=wrangler.security-lab.toml
           rm -f /dev/shm/regal-l8-seed.sql
       - name: Simulate production-era D1 schema upgrade to L10
