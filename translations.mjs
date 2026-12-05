@@ -45,7 +45,7 @@ export async function translateText(value, targetLang, env = {}) {
   if (!env?.AI || typeof env.AI.run !== "function") throw new Error("translation_ai_unavailable");
   const chunks = splitTranslationText(text);
   if (chunks.length > MAX_TRANSLATION_CHUNKS) throw new Error("translation_text_too_long");
-  const clean = value => String(value || "").replace(/<[^>]*>/g, "").replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, "").trim();
+  const clean = value => String(value || "").replace(/<[^>]*>/g, "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").trim();
   const translated = [];
   for (const chunk of chunks) {
     const result = await env.AI.run(TRANSLATION_MODEL, {
