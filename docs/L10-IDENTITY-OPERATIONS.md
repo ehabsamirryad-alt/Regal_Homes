@@ -28,7 +28,7 @@ The Owner may create new accounts only as Viewer. The account must change its te
 
 - `POST /api/admin/login`: username + per-user password; generic credential failure; IP/account rate limits.
 - `POST /api/admin/mfa/verify`: user-bound, expiring challenge; per-IP/per-user limits; five-attempt ceiling; TOTP replay counter updated atomically; recovery codes consumed once.
-- `POST /api/admin/mfa/enroll/start` and `/confirm`: per-user encrypted TOTP secret and new one-time recovery codes.
+- `POST /api/admin/mfa/enroll/start` and `/confirm`: per-user encrypted TOTP secret and new one-time recovery codes. Confirmation atomically claims and consumes the pending enrollment before issuing codes, so concurrent confirmation attempts have exactly one winner.
 - `POST /api/admin/password/change`: current-password confirmation, strong replacement, session/challenge invalidation.
 - `GET/POST /api/admin/users` and `PATCH /api/admin/users/:id`: Owner-only account management.
 - `POST /api/admin/logout`: revokes the presented session and its trusted device, then clears auth cookies.
