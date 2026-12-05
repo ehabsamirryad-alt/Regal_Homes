@@ -1,6 +1,6 @@
 // Static defensive checks; run with node tests/security-static.mjs.
 import {readFileSync} from "node:fs";
-const s=readFileSync(new URL("../worker.js",import.meta.url),"utf8"),passwordSource=readFileSync(new URL("../passwords.js",import.meta.url),"utf8"),stylesSource=readFileSync(new URL("../styles.js",import.meta.url),"utf8"),mfaSource=readFileSync(new URL("../mfa.js",import.meta.url),"utf8"),checks=[];
+const s=readFileSync(new URL("../worker.js",import.meta.url),"utf8"),passwordSource=readFileSync(new URL("../passwords.js",import.meta.url),"utf8"),stylesSource=readFileSync(new URL("../styles.js",import.meta.url),"utf8"),mfaSource=readFileSync(new URL("../mfa.js",import.meta.url),"utf8"),translationSource=readFileSync(new URL("../translations.mjs",import.meta.url),"utf8"),checks=[];
 function test(name,ok,detail=""){checks.push({name,ok,detail});}
 test("MFA TOTP uses six digits and 30-second time steps",/digits: "6"/.test(mfaSource)&&/period: "30"/.test(mfaSource)&&/String\(binary % 1000000\)\.padStart\(6, "0"\)/.test(mfaSource));
 test("MFA secret encryption uses AES-256-GCM",/name: "AES-GCM"/.test(mfaSource)&&/raw\.length !== 32/.test(mfaSource));
@@ -9,6 +9,8 @@ test("TOTP verification supports replay-counter rejection",/counter <= lastCount
 test("Admin listing routes enforce sessions",/if\(p\.startsWith\("\/api\/admin\/listings"\)\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
 test("Admin security read enforces session",/if\(p==="\/api\/admin\/security"&&m==="GET"\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
 test("Cloudflare AI dependency and AI review endpoint are fully removed",!/env\.AI|AI\.run|runSecurityAI|\/api\/admin\/security\/review/.test(s)&&!/\[ai\][\s\S]*binding\s*=\s*["\x27]AI/.test((readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8"))));
+test("Listing translations are handled by a separate non-AI provider with bounded request chunks",translationSource.includes("api.mymemory.translated.net/get")&&translationSource.includes("MAX_QUERY_BYTES = 450")&&!/env\.AI|AI\.run/.test(translationSource));
+test("Listing translations are cached in D1 for both Arabic and English and retried with cooldown",translationSource.includes("listing_translations")&&translationSource.includes("translation_retry_")&&s.includes("bilingual-v2:")&&s.includes('["ar","en"]'));
 test("Trusted device revocation enforces session",/if\(p==="\/api\/admin\/security\/device\/revoke"&&m==="POST"\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
 test("Mutations require same-origin JSON",/if\(mutation\)\{const origin=request\.headers\.get\("Origin"\)[\s\S]{0,400}origin!==u\.origin/.test(s));
 test("Session cookie flags are secure",/rh_session="\+t\+"; HttpOnly; Secure; SameSite=Strict/.test(s));
