@@ -97,6 +97,10 @@ const afterLogout = await call("/api/admin/security");
 assert(afterLogout.response.status === 401, "logout revokes the synthetic admin session");
 
 await startLogin();
+const replayedTotp = await verify(code);
+assert(replayedTotp.response.status === 401, "previously accepted TOTP counter cannot be replayed");
+
+await startLogin();
 const recovery = await verify(credentials.recoveryCode);
 assert(recovery.response.status === 200 && recovery.data.ok === true, "single-use recovery code accepted");
 await call("/api/admin/logout", { method: "POST", body: {} });
