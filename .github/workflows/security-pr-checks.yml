@@ -47,6 +47,7 @@ jobs:
           node --check tests/l10-auth-lifecycle.mjs
           node --check tests/d1-backup-restore-local.mjs
           node --check tests/l10-legacy-migration-compat.mjs
+          node --check scripts/verify-d1-restore.mjs
           node --check tests/admin-ui-script.test.mjs
           node --test tests/admin-ui-script.test.mjs
           node --test tests/l10-auth-static.test.mjs
