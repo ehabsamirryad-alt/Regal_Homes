@@ -7,6 +7,12 @@ test("MFA secret encryption uses AES-256-GCM",/name: "AES-GCM"/.test(mfaSource)&
 test("Recovery-code HMAC key is purpose-separated with HKDF",/name: "HKDF"/.test(mfaSource)&&/recovery-code-hmac/.test(mfaSource));
 test("TOTP verification supports replay-counter rejection",/counter <= lastCounter/.test(mfaSource));
 test("Admin listing routes enforce sessions",/if\(p\.startsWith\("\/api\/admin\/listings"\)\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
+test("Admin listing mutations use deny-by-default RBAC permissions",s.includes('neededPermission=m==="GET"?"listings.read":m==="POST"?"listings.create":m==="PATCH"?"listings.update":m==="DELETE"?"listings.delete":null')&&s.includes("hasPermission(neededPermission)"));
+test("Security center and device revocation enforce distinct permissions",s.includes('hasPermission("security.read")')&&s.includes('hasPermission("devices.revoke")'));
+test("Session inventory and revocation require explicit permissions",s.includes('hasPermission("sessions.read")')&&s.includes('hasPermission("sessions.revoke")'));
+test("Session inventory never serializes bearer token hashes",s.includes('sessions:rows.map(x=>({sessionId:x.session_id,userId:x.user_id')&&!/tokenHash\s*:\s*x\.token_hash/.test(s));
+test("Role escalation is restricted to users.manage and owner cannot be demoted",s.includes('hasPermission("users.manage")')&&s.includes('Number(b.userId)===1'));
+
 test("Admin security read enforces session",/if\(p==="\/api\/admin\/security"&&m==="GET"\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
 test("Cloudflare AI is not used by security code or admin review endpoints",!/env\.AI|AI\.run|runSecurityAI|\/api\/admin\/security\/review/.test(s)&&/\[ai\][\s\S]*binding\s*=\s*["\x27]AI/.test(readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8")));
 test("Cloudflare AI is isolated to bilingual listing translation",translationSource.includes("@cf/meta/m2m100-1.2b")&&translationSource.includes("env.AI.run")&&translationSource.includes("source_lang")&&translationSource.includes("target_lang")&&!translationSource.includes("MICROSOFT_TRANSLATOR_KEY")&&!translationSource.includes("api.mymemory.translated.net")&&!translationSource.includes("libretranslate.de")&&!/env\.AI|AI\.run/.test(s));
