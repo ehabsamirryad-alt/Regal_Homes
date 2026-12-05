@@ -38,6 +38,8 @@ try {
 
   run(["d1", "execute", dbName, "--local", "--file=tests/legacy-production-schema.sql", "--config=" + config]);
   run(["d1", "execute", dbName, "--local", "--file=database/rbac-session-revocation.sql", "--config=" + config]);
+  run(["d1", "execute", dbName, "--local", "--file=database/sentinel-activity.sql", "--config=" + config]);
+  run(["d1", "execute", dbName, "--local", "--file=database/sentinel-activity.sql", "--config=" + config]);
   run(["d1", "execute", dbName, "--local", "--file=database/l10-user-identities.sql", "--config=" + config]);
   run(["d1", "execute", dbName, "--local", "--file=database/l10-user-identities.sql", "--config=" + config]);
 
@@ -58,6 +60,9 @@ try {
   assert.equal(Number(sessions[0].created_at), 0);
   assert.equal(query("SELECT COUNT(*) AS n FROM admin_user_mfa_recovery_codes")[0].n, 2);
   assert.equal(query("SELECT COUNT(*) AS n FROM admin_user_mfa_recovery_codes WHERE used_at IS NULL")[0].n, 1);
+  assert.equal(query("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name='sentinel_activity'")[0].n, 1);
+  assert.equal(query("SELECT COUNT(*) AS n FROM admin_role_permissions WHERE role_id='owner' AND permission_id='sentinel.read' AND allowed=1")[0].n, 1);
+  assert.equal(query("SELECT COUNT(*) AS n FROM admin_role_permissions WHERE role_id='admin' AND permission_id='sentinel.read' AND allowed=1")[0].n, 1);
 
   run(["d1", "execute", dbName, "--local", "--command=INSERT INTO admin_users(user_id,username,display_name,role_id,enabled,created_at,updated_at) VALUES('viewer-fixture','viewer.fixture','Fixture Viewer','viewer',1,1,1)", "--config=" + config]);
   run(["d1", "execute", dbName, "--local", "--command=UPDATE admin_users SET role_id='editor' WHERE user_id='viewer-fixture'", "--config=" + config], false);
@@ -101,7 +106,7 @@ try {
     suite: "legacy production schema to L10 migration compatibility",
     result: "PASS",
     productionTouched: false,
-    migrations: ["rbac-session-revocation.sql", "l10-user-identities.sql (twice)"],
+    migrations: ["rbac-session-revocation.sql", "sentinel-activity.sql (twice)", "l10-user-identities.sql (twice)"],
     ownerCredentialAndMfaBackfill: "PASS",
     legacySessionsPreservedAndBackfilled: "PASS",
     recoveryCodeUseStatePreserved: "PASS",
