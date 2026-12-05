@@ -143,19 +143,20 @@ const unauthDeviceRevoke = await call("/api/admin/security/device/revoke", { met
 assert(unauthDeviceRevoke.response.status === 401, "trusted-device revocation requires an authenticated admin session");
 
 await startLogin();
-const enrollmentLogin = await verify(await totpAt(decodeBase32(credentials.totpSecret), Math.floor(Date.now() / 30000)));
+const enrollmentLoginCounter = Math.max(Math.floor(Date.now() / 30000), currentCounter + 1);
+const enrollmentLogin = await verify(await totpAt(decodeBase32(credentials.totpSecret), enrollmentLoginCounter));
 assert(enrollmentLogin.response.status === 200 && enrollmentLogin.data.ok === true, "admin session is established with the original MFA secret before testing settings");
 const wrongEnrollPassword = await call("/api/admin/mfa/enroll/start", { method: "POST", body: { password: "wrong synthetic password" }, ip: "198.51.100.31" });
 assert(wrongEnrollPassword.response.status === 401, "MFA enrollment requires re-authentication with the current admin password");
 const enrollmentStart = await call("/api/admin/mfa/enroll/start", { method: "POST", body: { password: credentials.password }, ip: "198.51.100.32" });
 assert(enrollmentStart.response.status === 200 && typeof enrollmentStart.data.secret === "string", "MFA enrollment creates a time-limited pending secret");
 const enrollmentSecret = enrollmentStart.data.secret;
+const enrollmentCounter = Math.floor(Date.now() / 30000);
 const enrollmentAcceptedCodes = new Set(await Promise.all([enrollmentCounter - 1, enrollmentCounter, enrollmentCounter + 1].map(counter => totpAt(decodeBase32(enrollmentSecret), counter))));
 let invalidEnrollmentCode = "000000";
 while (enrollmentAcceptedCodes.has(invalidEnrollmentCode)) invalidEnrollmentCode = String((Number(invalidEnrollmentCode) + 1) % 1000000).padStart(6, "0");
 const badEnrollConfirm = await call("/api/admin/mfa/enroll/confirm", { method: "POST", body: { code: invalidEnrollmentCode } });
 assert(badEnrollConfirm.response.status === 401, "MFA enrollment rejects an invalid confirmation code");
-const enrollmentCounter = Math.floor(Date.now() / 30000);
 const enrollmentCode = await totpAt(decodeBase32(enrollmentSecret), enrollmentCounter);
 const enrollmentConfirm = await call("/api/admin/mfa/enroll/confirm", { method: "POST", body: { code: enrollmentCode } });
 assert(enrollmentConfirm.response.status === 200 && Array.isArray(enrollmentConfirm.data.recoveryCodes) && enrollmentConfirm.data.recoveryCodes.length === 10, "MFA enrollment activates only after valid TOTP and creates ten recovery codes");
