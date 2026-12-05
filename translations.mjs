@@ -45,7 +45,7 @@ export async function translateText(value, targetLang, env = {}) {
   if (!env?.AI || typeof env.AI.run !== "function") throw new Error("translation_ai_unavailable");
   const protectedTerms = sourceLang === "ar"
     ? [{ pattern: /مدينتي/g, token: "ZXQREGALPLACEZEROQXZ", replacement: "Madinaty" }, { pattern: /القاهرة الجديدة/g, token: "ZXQREGALPLACEONEQXZ", replacement: "New Cairo" }]
-    : [{ pattern: /\\bMadinaty\\b/gi, token: "ZXQREGALPLACEZEROQXZ", replacement: "مدينتي" }, { pattern: /\\bNew Cairo\\b/gi, token: "ZXQREGALPLACEONEQXZ", replacement: "القاهرة الجديدة" }];
+    : [{ pattern: /\bMadinaty\b/gi, token: "ZXQREGALPLACEZEROQXZ", replacement: "مدينتي" }, { pattern: /\bNew Cairo\b/gi, token: "ZXQREGALPLACEONEQXZ", replacement: "القاهرة الجديدة" }];
   let protectedText = text;
   for (const term of protectedTerms) protectedText = protectedText.replace(term.pattern, term.token);
   const chunks = splitTranslationText(protectedText);
