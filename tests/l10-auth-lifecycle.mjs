@@ -101,10 +101,18 @@ pass("new account must change temporary password; prior session is revoked");
 await call("/api/admin/login", { method: "POST", cookies: user, data: { username: "lab.viewer", password: "Strong-Viewer-456!" }, expected: 200 });
 const enroll = await call("/api/admin/mfa/enroll/start", { method: "POST", cookies: user, data: { password: "Strong-Viewer-456!" }, expected: 200 });
 userSecret = enroll.data.secret;
-const recoveryCodes = (await call("/api/admin/mfa/enroll/confirm", { method: "POST", cookies: user, data: { code: totp(userSecret, Math.floor(Date.now() / 30000)) }, expected: 200 })).data.recoveryCodes;
+const enrollmentCode = totp(userSecret, Math.floor(Date.now() / 30000));
+const confirmA = new Map(user), confirmB = new Map(user);
+const enrollmentRace = await Promise.all([
+  call("/api/admin/mfa/enroll/confirm", { method: "POST", cookies: confirmA, data: { code: enrollmentCode } }),
+  call("/api/admin/mfa/enroll/confirm", { method: "POST", cookies: confirmB, data: { code: enrollmentCode } })
+]);
+assert.equal(enrollmentRace.filter(result => result.status === 200).length, 1, "concurrent MFA enrollment confirmations must have exactly one winner");
+assert.ok(enrollmentRace.every(result => [200, 401, 409].includes(result.status)), "unexpected concurrent enrollment response: " + enrollmentRace.map(result => result.status).join(","));
+const recoveryCodes = enrollmentRace.find(result => result.status === 200).data.recoveryCodes;
 assert.equal(recoveryCodes.length, 10);
 assert.equal((await call("/api/admin/rbac/me", { cookies: user })).status, 401);
-pass("independent AES-GCM TOTP enrollment creates ten one-time recovery codes and revokes pre-MFA sessions");
+pass("independent AES-GCM TOTP enrollment creates ten one-time recovery codes, has exactly one concurrent confirmation winner, and revokes pre-MFA sessions");
 
 const userLogin = await login("lab.viewer", "Strong-Viewer-456!", user);
 assert.equal(userLogin.data.mfaVerified, true);
