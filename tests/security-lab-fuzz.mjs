@@ -17,9 +17,10 @@ async function probe(name, path, allowed = [200, 400, 401, 403, 404, 405]) {
     const body = await response.text();
     const serverError = response.status >= 500;
     const leakedError = /SQLITE_ERROR|SQLITE_BUSY|no such table|syntax error at or near|stack trace|wrangler[.]toml/i.test(body);
-    const ok = allowed.includes(response.status) && !serverError && !leakedError;
+    const reflectedMarkup = /<script[^>]*>|<img[^>]+onerror\\s*=|<svg[^>]+onload\\s*=/i.test(body);
+    const ok = allowed.includes(response.status) && !serverError && !leakedError && !reflectedMarkup;
     if (ok) passed++;
-    else failures.push({ name, status: response.status, serverError, leakedError, bodyLength: body.length });
+    else failures.push({ name, status: response.status, serverError, leakedError, reflectedMarkup, bodyLength: body.length });
     return { ok, status: response.status };
   } catch (error) {
     failures.push({ name, error: String(error).slice(0, 180) });
