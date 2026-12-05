@@ -36,3 +36,21 @@ The scheduled and push-triggered workflow runs all five levels. Tests do not sub
 
 ## Latest security verification
 As of 2026-12-04, static guardrails passed 20/20 and the level-5 production smoke suite passed 24/24 after deployment. The long-search SQLite `LIKE` pattern failure was fixed by switching to bound literal substring matching and limiting search to 100 characters. Inline CSS remains permitted; script execution uses per-response CSP nonces.
+
+## Encrypted off-platform D1 backups
+
+The workflow `.github/workflows/encrypted-d1-backup.yml` exports production D1 daily and on manual dispatch, encrypts the SQL dump with AES-256-GCM, verifies an authenticated decrypt/byte-for-byte round trip, and commits ciphertext only to the private `d1-backups` branch. It retains the 30 newest snapshots in the branch tree. The encryption key is never stored in Git.
+
+Required GitHub Actions secrets:
+- `CLOUDFLARE_API_TOKEN`: existing token with D1 export/read permissions.
+- `D1_BACKUP_ENCRYPTION_KEY`: 64 hexadecimal characters (32 random bytes). Generate locally with `openssl rand -hex 32`; add it under Settings → Secrets and variables → Actions → New repository secret. Never paste it into chat, source files, issues, or commit history. Keep a separate offline copy in a password manager; losing this key makes encrypted backups unrecoverable.
+
+After adding the key, run the **Encrypted durable D1 backup** workflow manually once and verify that a new `.sql.enc` file appears on `d1-backups`. The daily schedule then maintains backups automatically.
+
+## Isolated restore drill
+
+The manual **D1 encrypted backup restore drill (isolated database)** workflow fetches the latest encrypted snapshot, authenticates/decrypts it on an ephemeral GitHub runner, creates a uniquely named temporary D1 database, imports the snapshot, and compares schema/table presence, core row counts, `PRAGMA quick_check`, and `PRAGMA foreign_key_check` against production. It deletes the temporary database on exit and never writes to the production database. Run it after the first successful encrypted backup and periodically thereafter.
+
+## Main branch protection
+
+The repository is private. GitHub's current plan/API response does not permit repository rulesets for this private repository, and the connected GitHub integration cannot administer branch protection. Do not claim `main` is technically protected until GitHub confirms a ruleset/branch protection rule. Until an eligible plan/admin setting is available, use pull requests and successful Actions checks as an operating procedure; this is not equivalent to enforced branch protection.
