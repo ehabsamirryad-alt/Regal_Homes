@@ -28,12 +28,12 @@ jobs:
       D1_BACKUP_ENCRYPTION_KEY: ${{ secrets.D1_BACKUP_ENCRYPTION_KEY }}
       BASE_URL: http://127.0.0.1:8787
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: main
           fetch-depth: 1
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: "22.12.0"
       - name: Enforce encrypted-only database workflow policy
@@ -123,7 +123,7 @@ jobs:
           rm -f /dev/shm/regal-l8-credentials.json /dev/shm/regal-rbac-seed.sql /dev/shm/regal-l8-seed.sql /dev/shm/regal-homes-source.sql /dev/shm/regal-homes-lab.sql.enc /dev/shm/regal-homes-security-lab.sql
       - name: Publish sanitized diagnostics
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: regal-homes-security-lab-${{ github.run_id }}
           path: |
@@ -162,7 +162,7 @@ jobs:
       issues: write
     steps:
       - name: Open or update a security-lab finding
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
         with:
           script: |
             const title = "REGAL HOMES isolated security lab needs review";
