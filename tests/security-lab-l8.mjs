@@ -146,7 +146,10 @@ assert(wrongEnrollPassword.response.status === 401, "MFA enrollment requires re-
 const enrollmentStart = await call("/api/admin/mfa/enroll/start", { method: "POST", body: { password: credentials.password } });
 assert(enrollmentStart.response.status === 200 && typeof enrollmentStart.data.secret === "string", "MFA enrollment creates a time-limited pending secret");
 const enrollmentSecret = enrollmentStart.data.secret;
-const badEnrollConfirm = await call("/api/admin/mfa/enroll/confirm", { method: "POST", body: { code: "000000" } });
+const enrollmentAcceptedCodes = new Set(await Promise.all([enrollmentCounter - 1, enrollmentCounter, enrollmentCounter + 1].map(counter => totpAt(decodeBase32(enrollmentSecret), counter))));
+let invalidEnrollmentCode = "000000";
+while (enrollmentAcceptedCodes.has(invalidEnrollmentCode)) invalidEnrollmentCode = String((Number(invalidEnrollmentCode) + 1) % 1000000).padStart(6, "0");
+const badEnrollConfirm = await call("/api/admin/mfa/enroll/confirm", { method: "POST", body: { code: invalidEnrollmentCode } });
 assert(badEnrollConfirm.response.status === 401, "MFA enrollment rejects an invalid confirmation code");
 const enrollmentCounter = Math.floor(Date.now() / 30000);
 const enrollmentCode = await totpAt(decodeBase32(enrollmentSecret), enrollmentCounter);
@@ -159,7 +162,10 @@ assert(duplicateEnroll.response.status === 409, "already-enabled MFA cannot be e
 
 const wrongDisablePassword = await call("/api/admin/mfa/disable", { method: "POST", body: { password: "wrong synthetic password", code: enrollmentCode } });
 assert(wrongDisablePassword.response.status === 401, "MFA disable rejects an incorrect current admin password");
-const wrongDisableCode = await call("/api/admin/mfa/disable", { method: "POST", body: { password: credentials.password, code: "000000" } });
+const disableAcceptedCodes = new Set(await Promise.all([disableCounter - 1, disableCounter, disableCounter + 1].map(counter => totpAt(decodeBase32(enrollmentSecret), counter))));
+let invalidDisableCode = "000000";
+while (disableAcceptedCodes.has(invalidDisableCode)) invalidDisableCode = String((Number(invalidDisableCode) + 1) % 1000000).padStart(6, "0");
+const wrongDisableCode = await call("/api/admin/mfa/disable", { method: "POST", body: { password: credentials.password, code: invalidDisableCode } });
 assert(wrongDisableCode.response.status === 401, "MFA disable rejects an invalid or unverified current TOTP");
 const disableCounter = Math.floor(Date.now() / 30000);
 const disableCode = await totpAt(decodeBase32(enrollmentSecret), disableCounter);
@@ -192,11 +198,13 @@ if (syntheticDevice?.id) {
 await startLogin();
 const freshDeviceAccess = await call("/api/admin/security");
 assert(freshDeviceAccess.response.status === 200, "fresh MFA login enrolls a new trusted device after revocation");
+const revokedDeviceStillRevoked = freshDeviceAccess.data.devices?.some(device => device.id === syntheticDevice.id && Number(device.revoked) === 1);
+assert(revokedDeviceStillRevoked, "revoked trusted-device record remains revoked after a new login");
 const freshSession = cookieMap.get("rh_session");
 const freshDevice = cookieMap.get("rh_device");
 cookieMap.set("rh_device", savedDevice);
 const staleDevicePair = await call("/api/admin/security");
-assert(staleDevicePair.response.status === 401, "revoked prior device cookie cannot authenticate a newly issued session");
+assert(staleDevicePair.response.status === 401, "a different previously trusted device cannot authenticate a session bound to the new device");
 cookieMap.set("rh_device", freshDevice);
 cookieMap.set("rh_session", freshSession);
 const restoredDevicePair = await call("/api/admin/security");
