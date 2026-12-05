@@ -3,6 +3,8 @@ const token = process.env.CLOUDFLARE_API_TOKEN;
 const productionId = process.env.PRODUCTION_D1_ID;
 const restoredId = process.env.RESTORE_D1_ID;
 if (![account, token, productionId, restoredId].every(Boolean)) throw new Error("Missing D1 verification environment.");
+if (restoredId === productionId) throw new Error("Refusing to verify against the production database as the restore target.");
+
 async function query(db, sql) {
   const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/d1/database/${db}/query`, {
     method: "POST",
@@ -13,32 +15,55 @@ async function query(db, sql) {
   if (!response.ok || !body.success) throw new Error(`D1 verification query failed (HTTP ${response.status}).`);
   return body.result?.[0]?.results ?? [];
 }
+
 async function snapshot(db) {
   const integrity = await query(db, "PRAGMA quick_check");
-  if (integrity.length !== 1 || Object.values(integrity[0])[0] !== "ok") throw new Error("D1 quick_check failed.");
+  if (integrity.length !== 1 || String(Object.values(integrity[0])[0]).toLowerCase() !== "ok") {
+    throw new Error("D1 quick_check failed.");
+  }
+
   const fk = await query(db, "PRAGMA foreign_key_check");
   if (fk.length !== 0) throw new Error("D1 foreign_key_check returned violations.");
-  const tables = await query(db, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
-  const names = tables.map(x => x.name);
+
+  // Exclude SQLite and Cloudflare-managed internal tables; compare application schema objects.
+  const objects = await query(db,
+    "SELECT type,name,tbl_name,sql FROM sqlite_master " +
+    "WHERE type IN ('table','index','trigger','view') " +
+    "AND substr(name,1,7) <> 'sqlite_' AND substr(name,1,4) <> '_cf_' " +
+    "ORDER BY type,name"
+  );
+  const names = objects.filter(x => x.type === "table").map(x => x.name).sort();
   const required = ["listings", "listing_translations", "admin_config", "admin_sessions", "security_events"];
   for (const name of required) if (!names.includes(name)) throw new Error(`Required table missing: ${name}`);
-  const counts = {};
-  for (const name of ["listings", "listing_translations", "admin_config"]) {
-    const rows = await query(db, `SELECT COUNT(*) AS n FROM "${name}"`);
-    counts[name] = Number(rows[0]?.n ?? -1);
-  }
-  return { names, counts };
+
+  // Count every application table, not just a small sample.
+  const countSql = names.map(name => {
+    const identifier = name.replaceAll('"', '""');
+    const literal = name.replaceAll("'", "''");
+    return `SELECT '${literal}' AS name, COUNT(*) AS n FROM "${identifier}"`;
+  }).join(" UNION ALL ");
+  const counts = countSql ? await query(db, countSql) : [];
+  const normalizedCounts = counts.map(x => [x.name, Number(x.n)]).sort((a, b) => a[0].localeCompare(b[0]));
+
+  return { objects, counts: normalizedCounts };
 }
+
 const [production, restored] = await Promise.all([snapshot(productionId), snapshot(restoredId)]);
-if (JSON.stringify(production.names) !== JSON.stringify(restored.names)) throw new Error("Restored schema table list does not match production.");
-for (const key of Object.keys(production.counts)) {
-  if (production.counts[key] !== restored.counts[key]) throw new Error(`Restored row count mismatch for ${key}.`);
+if (JSON.stringify(production.objects) !== JSON.stringify(restored.objects)) {
+  throw new Error("Restored application schema (tables, indexes, triggers, or views) does not match production.");
 }
-if (production.counts.listings < 1) throw new Error("Expected production listings were not found.");
+if (JSON.stringify(production.counts) !== JSON.stringify(restored.counts)) {
+  throw new Error("Restored application table row counts do not match production.");
+}
+const listingCount = production.counts.find(([name]) => name === "listings")?.[1] ?? 0;
+if (listingCount < 1) throw new Error("Expected production listings were not found.");
+
 console.log(JSON.stringify({
   result: "PASS",
-  schema_tables: restored.names.length,
-  compared_counts: production.counts,
+  application_schema_objects: restored.objects.length,
+  application_tables: restored.counts.length,
+  compared_row_counts: restored.counts.length,
+  listings: listingCount,
   production_integrity: "ok",
   restored_integrity: "ok",
   foreign_key_violations: 0,
