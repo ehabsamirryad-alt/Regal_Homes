@@ -7,9 +7,21 @@ const target=new URL(base);
 if(level>1 && (target.hostname==="www.regalhomes.workers.dev" || target.hostname==="regalhomes.workers.dev" || target.hostname==="regalhomesegypt.com" || target.hostname==="www.regalhomesegypt.com")) {
  throw new Error("Security levels 2-5 send deliberate unauthorized probes. Production target blocked; use an isolated local/staging Worker.");
 }
+const targetIsProduction=["www.regalhomes.workers.dev","regalhomes.workers.dev","regalhomesegypt.com","www.regalhomesegypt.com"].includes(target.hostname);
+async function getSecurityTestToken(){
+ if(!targetIsProduction)return null;
+ const url=process.env.ACTIONS_ID_TOKEN_REQUEST_URL,key=process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+ if(!url||!key)throw new Error("Production smoke checks require GitHub Actions OIDC permission; refusing unsigned production tests.");
+ const endpoint=url+(url.includes("?")?"&":"?")+"audience=regal-homes-security-tests";
+ const response=await fetch(endpoint,{headers:{Authorization:"Bearer "+key},signal:AbortSignal.timeout(10000)});
+ if(!response.ok)throw new Error("Unable to obtain signed GitHub Actions test identity.");
+ const payload=await response.json();if(typeof payload.value!=="string"||!payload.value)throw new Error("GitHub Actions returned no signed test identity.");
+ return payload.value;
+}
+const securityTestToken=await getSecurityTestToken();
 const results=[];
 async function request(name,path,{method="GET",headers={},body,expected=[200],inspect}={}){
- try{const r=await fetch(base+path,{method,headers,body,redirect:"manual",signal:AbortSignal.timeout(20000)}),t=await r.text(),headerOk=!!r.headers.get("content-security-policy")&&r.headers.get("x-content-type-options")==="nosniff"&&r.headers.get("x-frame-options")==="DENY"&&!!r.headers.get("strict-transport-security"),details=inspect?inspect(r,t):{},inspectOk=details.assertionOk!==false;results.push({level,name,status:r.status,expected,ok:expected.includes(r.status)&&headerOk&&inspectOk,securityHeadersOk:headerOk,headers:{csp:!!r.headers.get("content-security-policy"),nosniff:r.headers.get("x-content-type-options")==="nosniff",frame:r.headers.get("x-frame-options"),hsts:!!r.headers.get("strict-transport-security"),cache:r.headers.get("cache-control")},bodyLength:t.length,...(r.status>=500?{bodyPreview:t.slice(0,4500)}:{}),...details});}
+ try{const requestHeaders={...headers,...(securityTestToken?{"x-rh-security-test-oidc":securityTestToken}:{})};const r=await fetch(base+path,{method,headers:requestHeaders,body,redirect:"manual",signal:AbortSignal.timeout(20000)}),t=await r.text(),headerOk=!!r.headers.get("content-security-policy")&&r.headers.get("x-content-type-options")==="nosniff"&&r.headers.get("x-frame-options")==="DENY"&&!!r.headers.get("strict-transport-security"),details=inspect?inspect(r,t):{},inspectOk=details.assertionOk!==false;results.push({level,name,status:r.status,expected,ok:expected.includes(r.status)&&headerOk&&inspectOk,securityHeadersOk:headerOk,headers:{csp:!!r.headers.get("content-security-policy"),nosniff:r.headers.get("x-content-type-options")==="nosniff",frame:r.headers.get("x-frame-options"),hsts:!!r.headers.get("strict-transport-security"),cache:r.headers.get("cache-control")},bodyLength:t.length,...(r.status>=500?{bodyPreview:t.slice(0,4500)}:{}),...details});}
  catch(e){results.push({level,name,ok:false,error:String(e).slice(0,240)});}
 }
 const same={"origin":base,"sec-fetch-site":"same-origin","content-type":"application/json"},cross={"origin":"https://attacker.invalid","sec-fetch-site":"cross-site","content-type":"application/json"};

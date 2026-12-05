@@ -39,7 +39,7 @@ test("Homepage and admin preserve class-based dynamic UI styling",pageHtml.inclu
 test("No CSSOM inline style mutations remain in Worker code",!/(?:\.style\.(?:cssText|display|opacity|outline|outlineOffset|overflowWrap)\s*=)/.test(s));
 test("Separate public and admin stylesheets are available",/public:/.test(stylesSource)&&/admin:/.test(stylesSource));
 test("Admin login requires MFA challenge before creating a session when MFA is enabled",s.includes("mfaRequired:true")&&s.indexOf("mfaRequired:true")<s.indexOf('loginStage="trusted_device"')&&s.includes("rh_mfa_challenge="));
-test("MFA verification is a separate endpoint and only then creates an MFA-verified admin session",s.includes('/api/admin/mfa/verify')&&s.includes('INSERT INTO admin_sessions(token_hash,expires_at,mfa_verified) VALUES(?,?,1)')&&s.includes("login_success_mfa_totp"));
+test("MFA verification is a separate endpoint and only then creates an MFA-verified admin session",s.includes('/api/admin/mfa/verify')&&s.includes('INSERT INTO admin_sessions(token_hash,expires_at,mfa_verified,device_token_hash) VALUES(?,?,1,?)')&&s.includes("login_success_mfa_totp"));
 test("MFA TOTP replay prevention uses an atomic conditional D1 update",s.includes("last_totp_counter<? AND secret_ciphertext=?"));
 test("Recovery codes are consumed once with a conditional update",s.includes("UPDATE admin_mfa_recovery_codes SET used_at=? WHERE code_hash=? AND used_at IS NULL"));
 test("MFA secrets are encrypted at rest and fail closed without the encryption key",s.includes("encryptTotpSecret")&&s.includes("decryptTotpSecret")&&s.includes("if(!env.MFA_ENCRYPTION_KEY)"));
@@ -47,11 +47,11 @@ test("MFA enrollment is staged and expires before activation",s.includes("admin_
 test("MFA enrollment and disable require password re-authentication",s.includes("setupBody.password")&&s.includes("b.password")&&s.includes("mfaSetupPassword")&&s.includes("mfaDisablePassword"));
 test("Enabling or disabling MFA invalidates all pre-change admin sessions",/await revokeAllAdminSessions\(\)/.test(s)&&s.indexOf("await revokeAllAdminSessions()",s.indexOf('if(p==="/api/admin/mfa/enroll/confirm"'))>0&&s.indexOf("await revokeAllAdminSessions()",s.indexOf('if(p==="/api/admin/mfa/disable"'))>0);
 test("MFA changes revoke every admin session, including the current one",/const revokeAllAdminSessions=async\(\)=>\{await env\.DB\.prepare\("DELETE FROM admin_sessions"\)\.run\(\);return true\}/.test(s)&&/await revokeAllAdminSessions\(\)/.test(s));
-test("Admin session validation rejects sessions without a second factor while MFA is enabled",/COALESCE\(m\.enabled,0\)=0 OR s\.mfa_verified=1/.test(s)&&/mfa_verified\) VALUES\(\?,\?,0\)/.test(s)&&/mfa_verified\) VALUES\(\?,\?,1\)/.test(s));
+test("Admin session validation rejects sessions without a second factor while MFA is enabled",/COALESCE\(m\.enabled,0\)=0 OR s\.mfa_verified=1/.test(s)&&/mfa_verified,device_token_hash\) VALUES\(\?,\?,0,\?\)/.test(s)&&/mfa_verified,device_token_hash\) VALUES\(\?,\?,1,\?\)/.test(s));
 test("Session validation fails closed if MFA session schema is unavailable",/const session=async\(\)=>[\s\S]*?catch\(e\)\{return false\}/.test(s));
 test("MFA challenge is rate limited and capped at five attempts",s.includes('rateLimit("mfa-verify:"+ip,5,300000)')&&s.includes("attempts>=5"));
 const mfaVerifyStart=s.indexOf('if(p==="/api/admin/mfa/verify"'),mfaVerifyEnd=s.indexOf('if(p==="/api/admin/mfa/status"',mfaVerifyStart),mfaVerifySource=s.slice(mfaVerifyStart,mfaVerifyEnd);
-test("Trusted device issuance after MFA happens only after successful second-factor verification",mfaVerifySource.includes("const deviceCookie=await ensureTrustedDevice()")&&mfaVerifySource.indexOf("if(!verified)")<mfaVerifySource.indexOf("const deviceCookie=await ensureTrustedDevice()"));
+test("Trusted device issuance after MFA happens only after successful second-factor verification",mfaVerifySource.includes("const device=await ensureTrustedDevice()")&&mfaVerifySource.indexOf("if(!verified)")<mfaVerifySource.indexOf("const device=await ensureTrustedDevice()"));
 test("Admin UI exposes Microsoft Authenticator enrollment, verification and recovery codes",s.includes("mfaChallenge")&&s.includes("startMfaEnrollment")&&s.includes("mfaRecoveryCodes")&&s.includes("REGAL HOMES – Admin"));
 test("Legacy password login remains compatible before MFA migration while enabled MFA fails closed on missing schema",s.includes("catch(mfaSchemaError){if(env.MFA_ENCRYPTION_KEY)")&&s.includes("نظام التحقق الإضافي غير متاح مؤقتاً"));
 test("MFA status handles an unapplied migration without breaking the admin page",s.includes("available:false,setupAvailable:false,enabled:false"));
@@ -67,3 +67,11 @@ if(/style-src[^;]*'unsafe-inline'/.test(s))warnings.push("Inline styles remain a
 const iterations=[...s.matchAll(/iterations\s*:\s*(\d+)/g)].map(x=>Number(x[1]));if(iterations.some(x=>x>100000))warnings.push("A PBKDF2 derivation exceeds the Cloudflare Workers WebCrypto limit of 100,000 iterations.");
 console.log(JSON.stringify({checks:checks.length,passed:checks.filter(x=>x.ok).length,failed:checks.filter(x=>!x.ok),warnings,results:checks},null,2));
 if(checks.some(x=>!x.ok))process.exitCode=1;
+
+test("Admin sessions are bound to the browser's cryptographic trusted-device token",s.includes("device_token_hash")&&s.includes("td.token_hash=? AND td.revoked=0")&&s.includes("r.device_token_hash!==deviceHash"));
+test("IP and User-Agent changes alone do not invalidate a trusted browser token",s.includes("UPDATE trusted_devices SET last_ip=?,last_seen=?,label=?")&&s.includes("td.token_hash=? AND td.revoked=0"));
+test("GitHub Actions test traffic requires a signed GitHub OIDC identity",s.includes("isTrustedGitHubSecurityTest")&&s.includes("RSASSA-PKCS1-v1_5")&&s.includes("token.actions.githubusercontent.com")&&s.includes("regal-homes-security-tests"));
+test("Signed CI identity suppresses only event and visit telemetry, not authentication guards",s.includes("if(securityTestRequest)return")&&s.includes("if(!cfg||!(await session()))"));
+test("Homepage visits are deduplicated within a 15-minute window and never scored as attacks",s.includes("now-900000")&&!/event_type='public_page_visit'/.test(s));
+test("Repeated security events are presented as grouped incidents",s.includes("occurrence_count")&&s.includes("CAST(created_at/900000 AS INTEGER)"));
+test("Unauthorized admin writes are classified as high severity",s.includes('write?"high":"info"')&&s.includes("unauthorized_admin_mutation"));

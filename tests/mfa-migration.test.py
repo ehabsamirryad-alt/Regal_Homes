@@ -141,6 +141,7 @@ expected_indexes = {
     "idx_security_events_created", "idx_trusted_devices_seen",
     "listings_created_idx", "listings_public_idx",
     "idx_admin_mfa_challenges_expiry", "idx_admin_mfa_recovery_unused",
+    "idx_admin_sessions_device",
 }
 assert bootstrap_indexes == expected_indexes, (
     f"Fresh schema indexes are incomplete: {sorted(expected_indexes - bootstrap_indexes)}"
