@@ -295,6 +295,7 @@ export async function handleL10Auth(request, env, route) {
   if (path === "/api/admin/mfa/enroll/start" && method === "POST") {
     const current = await resolveL10Session(request, env);
     if (!current) return json({ error: "يجب تسجيل الدخول" }, 401);
+    if (current.restricted) return json({ error: "غيّر كلمة المرور المؤقتة أولاً." }, 403);
     if (!env.MFA_ENCRYPTION_KEY) return json({ error: "MFA encryption key unavailable." }, 503);
     try {
       if (!await rate(env.DB, "l10-enroll-start:" + current.user_id, 3, 3600000)) return json({ error: "طلبات إعداد MFA كثيرة. حاول لاحقاً." }, 429);
@@ -308,6 +309,7 @@ export async function handleL10Auth(request, env, route) {
   if (path === "/api/admin/mfa/enroll/confirm" && method === "POST") {
     const current = await resolveL10Session(request, env);
     if (!current) return json({ error: "يجب تسجيل الدخول" }, 401);
+    if (current.restricted) return json({ error: "غيّر كلمة المرور المؤقتة أولاً." }, 403);
     if (!env.MFA_ENCRYPTION_KEY) return json({ error: "MFA encryption key unavailable." }, 503);
     try {
       if (!await rate(env.DB, "l10-enroll-confirm:" + current.user_id, 5, 300000)) return json({ error: "محاولات تفعيل MFA كثيرة." }, 429);
