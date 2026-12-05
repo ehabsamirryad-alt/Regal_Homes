@@ -128,6 +128,8 @@ expected_bootstrap_tables = {
     "admin_mfa_config", "admin_mfa_enrollments", "admin_mfa_recovery_codes",
     "admin_mfa_challenges",
     "admin_roles", "admin_permissions", "admin_role_permissions", "admin_users", "sentinel_activity",
+    "admin_user_credentials", "admin_user_mfa", "admin_user_mfa_recovery_codes",
+    "admin_user_mfa_challenges", "admin_user_mfa_enrollments", "admin_user_auth_events",
 }
 assert bootstrap_tables == expected_bootstrap_tables, (
     f"Fresh schema bootstrap is incomplete: {sorted(expected_bootstrap_tables - bootstrap_tables)}"
@@ -144,6 +146,8 @@ expected_indexes = {
     "idx_admin_mfa_challenges_expiry", "idx_admin_mfa_recovery_unused",
     "idx_admin_sessions_device", "idx_admin_sessions_user_active",
     "idx_sentinel_activity_state_time", "idx_sentinel_activity_severity_time",
+    "idx_admin_user_mfa_recovery_unused", "idx_admin_user_mfa_challenges_user",
+    "idx_admin_user_auth_events_user_time", "idx_admin_users_username_nocase",
 }
 assert bootstrap_indexes == expected_indexes, (
     f"Fresh schema indexes are incomplete: {sorted(expected_indexes - bootstrap_indexes)}"
