@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: regal-homes-isolated-security-lab
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   isolated-lab:
@@ -68,13 +68,20 @@ jobs:
           set -euo pipefail
           npx --yes wrangler@4 dev --local --ip 127.0.0.1 --port 8787 --config=wrangler.security-lab.toml > /tmp/regal-homes-security-lab-worker.log 2>&1 &
           echo $! > /tmp/regal-homes-security-lab-worker.pid
-          for attempt in $(seq 1 40); do
-            if curl --silent --fail http://127.0.0.1:8787/health >/dev/null; then
+          worker_pid="$(cat /tmp/regal-homes-security-lab-worker.pid)"
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$worker_pid" 2>/dev/null; then
+              echo "::error::Local Worker process exited before becoming ready."
+              cat /tmp/regal-homes-security-lab-worker.log
+              exit 1
+            fi
+            if curl --connect-timeout 1 --max-time 2 --silent --fail http://127.0.0.1:8787/health >/dev/null; then
               echo "Isolated Worker is ready."
               exit 0
             fi
-            sleep 2
+            sleep 1
           done
+          echo "::error::Local Worker health check timed out."
           cat /tmp/regal-homes-security-lab-worker.log
           exit 1
       - name: L0-L5 security regression suite
