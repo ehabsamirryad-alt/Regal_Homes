@@ -2,9 +2,42 @@ CREATE TABLE admin_config (id INTEGER PRIMARY KEY CHECK(id=1), password_hash TEX
 
 CREATE TABLE admin_login_attempts (ip TEXT PRIMARY KEY, attempts INTEGER NOT NULL DEFAULT 0, window_start INTEGER NOT NULL, blocked_until INTEGER NOT NULL DEFAULT 0);
 
-CREATE TABLE admin_sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, mfa_verified INTEGER NOT NULL DEFAULT 0 CHECK(mfa_verified IN (0,1)), device_token_hash TEXT);
+CREATE TABLE admin_sessions (token_hash TEXT PRIMARY KEY, session_id TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL DEFAULT 'owner', expires_at INTEGER NOT NULL, mfa_verified INTEGER NOT NULL DEFAULT 0 CHECK(mfa_verified IN (0,1)), device_token_hash TEXT, created_at INTEGER NOT NULL, last_seen INTEGER NOT NULL, revoked_at INTEGER);
 
 CREATE INDEX idx_admin_sessions_device ON admin_sessions(device_token_hash);
+CREATE INDEX idx_admin_sessions_user_active ON admin_sessions(user_id,revoked_at,expires_at);
+
+CREATE TABLE admin_roles (role_id TEXT PRIMARY KEY, role_name TEXT NOT NULL UNIQUE, description TEXT NOT NULL DEFAULT '', is_system INTEGER NOT NULL DEFAULT 1 CHECK(is_system IN (0,1)));
+CREATE TABLE admin_permissions (permission_id TEXT PRIMARY KEY, description TEXT NOT NULL);
+CREATE TABLE admin_role_permissions (role_id TEXT NOT NULL REFERENCES admin_roles(role_id), permission_id TEXT NOT NULL REFERENCES admin_permissions(permission_id), allowed INTEGER NOT NULL DEFAULT 1 CHECK(allowed IN (0,1)), PRIMARY KEY(role_id,permission_id));
+CREATE TABLE admin_users (user_id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL, role_id TEXT NOT NULL REFERENCES admin_roles(role_id), enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+INSERT INTO admin_roles(role_id,role_name,description,is_system) VALUES
+ ('owner','Owner','Full control over the property platform and security controls.',1),
+ ('admin','Administrator','Operational administration and security visibility.',1),
+ ('editor','Editor','Create and update listings without destructive or security privileges.',1),
+ ('viewer','Viewer','Read-only access to permitted listing and dashboard data.',1);
+INSERT INTO admin_permissions(permission_id,description) VALUES
+ ('listings.read','Read property listings in the admin workspace.'),
+ ('listings.create','Create property listings.'),
+ ('listings.update','Update property listings.'),
+ ('listings.delete','Delete property listings.'),
+ ('security.read','Read security events, devices and monitoring data.'),
+ ('devices.revoke','Revoke trusted browser devices.'),
+ ('sessions.read','Read active and historical admin sessions.'),
+ ('sessions.revoke','Revoke one or more admin sessions.'),
+ ('rbac.read','Read role and permission assignments.'),
+ ('users.manage','Create, disable and assign administrative users.');
+INSERT INTO admin_role_permissions(role_id,permission_id,allowed) SELECT 'owner',permission_id,1 FROM admin_permissions;
+INSERT INTO admin_role_permissions(role_id,permission_id,allowed) VALUES
+ ('admin','listings.read',1),('admin','listings.create',1),('admin','listings.update',1),('admin','listings.delete',1),
+ ('admin','security.read',1),('admin','devices.revoke',1),('admin','sessions.read',1),('admin','sessions.revoke',1),('admin','rbac.read',1),
+ ('editor','listings.read',1),('editor','listings.create',1),('editor','listings.update',1),('viewer','listings.read',1);
+CREATE TRIGGER admin_config_create_owner AFTER INSERT ON admin_config
+BEGIN
+ INSERT OR IGNORE INTO admin_users(user_id,username,display_name,role_id,enabled,created_at,updated_at)
+ VALUES('owner','owner','REGAL HOMES Owner','owner',1,unixepoch()*1000,unixepoch()*1000);
+END;
+
 
 CREATE TABLE admin_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL);
 
