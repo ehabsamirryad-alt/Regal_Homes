@@ -20,14 +20,16 @@ viewer_permissions = grants("viewer")
 expected = {
     "listings.read", "listings.create", "listings.update", "listings.delete",
     "security.read", "devices.revoke", "sessions.read", "sessions.revoke",
-    "rbac.read", "users.manage",
+    "rbac.read", "users.manage", "sentinel.read",
 }
 assert owner_permissions == expected, owner_permissions
 assert "users.manage" not in admin_permissions
+assert "sentinel.read" in admin_permissions
 assert {"listings.read", "listings.create", "listings.update", "sessions.read", "sessions.revoke"}.issubset(editor_permissions)
 assert "listings.delete" not in editor_permissions
 assert "security.read" not in editor_permissions
 assert viewer_permissions == {"listings.read", "sessions.read", "sessions.revoke"}, viewer_permissions
+assert db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='sentinel_activity'").fetchone()[0] == 1
 
 db.execute(
     "INSERT INTO admin_sessions(token_hash,session_id,user_id,expires_at,mfa_verified,device_token_hash,created_at,last_seen) VALUES(?,?,?,?,?,?,?,?)",
