@@ -1,5 +1,5 @@
 -- REGAL SENTINEL L10: independent administrator identities.
--- Additive and re-runnable. Rehearsed twice against the synthetic legacy-production D1 fixture.
+-- Additive and re-runnable. Apply only to disposable D1 until L10 is fully tested.
 -- Existing singleton credentials and MFA are copied to the existing owner identity.
 -- This migration does not change the live login route or production data.
 
