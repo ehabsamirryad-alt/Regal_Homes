@@ -17,6 +17,7 @@ on:
     branches: [main, "security/**"]
     paths:
       - "worker.js"
+      - "translations.mjs"
       - "passwords.js"
       - "mfa.js"
       - "styles.js"
