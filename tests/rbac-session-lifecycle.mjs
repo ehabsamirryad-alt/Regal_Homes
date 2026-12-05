@@ -36,7 +36,7 @@ assert.equal(verified.response.status, 200, "synthetic MFA completes owner login
 const me = await call("/api/admin/rbac/me");
 assert.equal(me.response.status, 200, "RBAC identity endpoint requires and accepts explicit rbac.read grant");
 assert.equal(me.data.user?.roleId, "owner", "legacy singleton administrator is mapped to owner role");
-for (const permission of ["listings.read","listings.create","listings.update","listings.delete","security.read","devices.revoke","sessions.read","sessions.revoke","rbac.read","users.manage"]) assert.ok(me.data.permissions.includes(permission), "owner has " + permission);
+for (const permission of ["listings.read","listings.create","listings.update","listings.delete","security.read","devices.revoke","sessions.read","sessions.revoke","rbac.read","users.manage","sentinel.read"]) assert.ok(me.data.permissions.includes(permission), "owner has " + permission);
 const sentinel = await call("/api/admin/sentinel");
 assert.equal(sentinel.response.status, 200, "owner can read the protected Sentinel findings feed");
 const syntheticFinding = sentinel.data.items.find(x => x.fingerprint === undefined && x.title === "Synthetic lab finding");
