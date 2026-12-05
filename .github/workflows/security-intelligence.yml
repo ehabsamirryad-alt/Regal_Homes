@@ -54,11 +54,15 @@ jobs:
           data = json.loads(p.read_text()) if p.exists() else {}
           results = data.get("results", [])
           errors = data.get("errors", [])
-          print(f"Semgrep findings: {len(results)}; scanner errors: {len(errors)}")
+          hard_errors = [item for item in errors if item.get("level") == "error"]
+          partial = [item for item in errors if item.get("level") == "warn"]
+          print(f"Semgrep findings: {len(results)}; partial-parse warnings: {len(partial)}; scanner errors: {len(hard_errors)}")
+          for warning in partial:
+              print(f"Partial parsing warning in {warning.get('path','?')}: {warning.get('message','')}")
           for item in results[:30]:
               extra = item.get("extra", {})
               print(f"- {extra.get('severity','UNKNOWN')} {item.get('check_id','')} {item.get('path','')}:{item.get('start',{}).get('line','?')}")
-          if errors:
+          if hard_errors:
               raise SystemExit("Semgrep reported scanner errors; inspect the JSON artifact.")
           PY
       - name: Audit GitHub Actions workflows with zizmor

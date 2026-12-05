@@ -31,9 +31,13 @@ function absorbCookies(response) {
   }
 }
 const cookieHeader = () => [...cookieMap].map(([k,v]) => k + "=" + v).join("; ");
-async function call(path, { method = "GET", body, cookies = true } = {}) {
+async function call(path, { method = "GET", body, cookies = true, origin = base, fetchSite = "same-origin" } = {}) {
   const headers = {};
   if (body !== undefined) headers["content-type"] = "application/json";
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+    headers.origin = origin;
+    headers["sec-fetch-site"] = fetchSite;
+  }
   if (cookies && cookieMap.size) headers.cookie = cookieHeader();
   const response = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: "manual" });
   absorbCookies(response);
@@ -54,6 +58,8 @@ async function verify(code) {
 
 const anonymous = await call("/api/admin/security", { cookies: false });
 assert(anonymous.response.status === 401, "anonymous admin security endpoint denied");
+const crossOrigin = await call("/api/admin/login", { method: "POST", body: { password: "irrelevant" }, cookies: false, origin: "https://attacker.invalid", fetchSite: "cross-site" });
+assert(crossOrigin.response.status === 403, "cross-origin login mutation rejected");
 const wrongPassword = await call("/api/admin/login", { method: "POST", body: { password: "definitely-not-the-lab-password" }, cookies: false });
 assert(wrongPassword.response.status === 401, "invalid password denied");
 

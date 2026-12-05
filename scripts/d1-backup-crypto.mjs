@@ -16,7 +16,7 @@ const key = Buffer.from(keyHex, "hex");
 const source = await readFile(input);
 if (mode === "encrypt") {
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const cipher = createCipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
   const ciphertext = Buffer.concat([cipher.update(source), cipher.final()]);
   const tag = cipher.getAuthTag();
   await writeFile(output, Buffer.concat([Buffer.from("RHDB1"), iv, tag, ciphertext]), { mode: 0o600 });
@@ -29,7 +29,7 @@ if (mode === "encrypt") {
   const iv = source.subarray(5, 17);
   const tag = source.subarray(17, 33);
   const ciphertext = source.subarray(33);
-  const decipher = createDecipheriv("aes-256-gcm", key, iv);
+  const decipher = createDecipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
   decipher.setAuthTag(tag);
   let plaintext;
   try {
