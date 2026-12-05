@@ -68,6 +68,24 @@ try {
   assert.equal(finalOwner[0].username, "owner");
   assert.equal(finalOwner[0].role_id, "owner");
   assert.equal(Number(finalOwner[0].enabled), 1);
+
+  run(["d1", "execute", dbName, "--local", "--command=INSERT INTO admin_sessions(token_hash,session_id,user_id,expires_at,mfa_verified,device_token_hash,created_at,last_seen,revoked_at) VALUES('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee','delegated-session-fixture','viewer-fixture',9999999999999,0,'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',1,1,NULL)", "--config=" + config]);
+  run(["d1", "execute", dbName, "--local", "--file=database/l10-emergency-rollback.sql", "--config=" + config]);
+  assert.equal(query("SELECT COUNT(*) AS n FROM admin_sessions")[0].n, 0, "rollback must invalidate every session");
+  assert.equal(query("SELECT COUNT(*) AS n FROM trusted_devices WHERE revoked=0")[0].n, 0, "rollback must revoke every trusted device");
+  assert.equal(query("SELECT COUNT(*) AS n FROM admin_user_mfa_challenges")[0].n, 0);
+  assert.equal(query("SELECT COUNT(*) AS n FROM admin_user_mfa_enrollments")[0].n, 0);
+
+  // Simulate the prior Worker creating a fresh owner-only session using the original insert columns.
+  run(["d1", "execute", dbName, "--local", "--command=INSERT INTO trusted_devices(id,token_hash,label,first_seen,last_seen,revoked) VALUES('rollback-device','ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff','rollback',2,2,0)", "--config=" + config]);
+  run(["d1", "execute", dbName, "--local", "--command=INSERT INTO admin_sessions(token_hash,expires_at,mfa_verified,device_token_hash) VALUES('gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg',9999999999999,1,'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff')", "--config=" + config]);
+  const legacySession = query("SELECT user_id,session_id,mfa_verified,revoked_at FROM admin_sessions");
+  assert.equal(legacySession.length, 1);
+  assert.equal(legacySession[0].user_id, "owner");
+  assert.equal(legacySession[0].session_id, null);
+  assert.equal(Number(legacySession[0].mfa_verified), 1);
+  assert.equal(legacySession[0].revoked_at, null);
+
   const checks = query("PRAGMA quick_check");
   assert.equal(Object.values(checks[0] || {})[0], "ok");
   assert.deepEqual(query("PRAGMA foreign_key_check"), []);
@@ -80,7 +98,7 @@ try {
     ownerCredentialAndMfaBackfill: "PASS",
     legacySessionsPreservedAndBackfilled: "PASS",
     recoveryCodeUseStatePreserved: "PASS",
-    bootstrapOwnerImmutability: "PASS",
+    bootstrapOwnerImmutability: "PASS",\n    emergencyRollbackSessionRevocation: "PASS",\n    priorWorkerOwnerSessionCompatibility: "PASS",
     quickCheck: "ok",
     foreignKeyViolations: 0
   }));
