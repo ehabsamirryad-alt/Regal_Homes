@@ -11,8 +11,10 @@ test("RBAC denies access unless an explicit role-permission grant exists", () =>
   assert.match(worker, /const hasPermission=async\(permissionId\)=>[\s\S]*?allowed=1/);
 });
 test("Admin session validation checks enabled user, role and revocation timestamp", () => {
-  assert.match(worker, /JOIN admin_users u ON u\.user_id=s\.user_id AND u\.enabled=1 JOIN admin_roles r ON r\.role_id=u\.role_id/);
-  assert.match(worker, /s\.revoked_at IS NULL/);
+  assert.match(auth, /JOIN admin_users u ON u\.user_id=s\.user_id AND u\.enabled=1/);
+  assert.match(auth, /JOIN admin_roles r ON r\.role_id=u\.role_id/);
+  assert.match(auth, /s\.revoked_at IS NULL/);
+  assert.match(worker, /resolveL10Session\(request,env\)/);
 });
 test("Listing reads and mutations have distinct permission gates", () => {
   for (const p of ["listings.read", "listings.create", "listings.update", "listings.delete"]) assert.ok(worker.includes(p));
