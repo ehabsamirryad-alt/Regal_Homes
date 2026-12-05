@@ -11,6 +11,8 @@ on:
       - "styles.js"
       - "index.html"
       - "package.json"
+      - "database/**"
+      - "wrangler.toml"
       - "tests/**"
       - "database/**"
       - ".github/workflows/security-audit.yml"
@@ -26,11 +28,13 @@ on:
       - "styles.js"
       - "index.html"
       - "package.json"
+      - "database/**"
+      - "wrangler.toml"
       - "tests/**"
       - ".github/workflows/security-audit.yml"
   workflow_dispatch:
   schedule:
-    - cron: "17 3 * * 1"
+    - cron: "23 4 * * *"
 permissions:
   contents: read
 concurrency:
