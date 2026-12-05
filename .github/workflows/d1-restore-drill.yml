@@ -7,6 +7,8 @@ on:
       - main
     paths:
       - .github/workflows/d1-restore-drill.yml
+      - scripts/d1-backup-crypto.mjs
+      - scripts/verify-d1-restore.mjs
 
 permissions:
   contents: read
