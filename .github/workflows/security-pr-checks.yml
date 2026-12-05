@@ -49,6 +49,7 @@ jobs:
           node --test tests/mfa.test.mjs
           python3 tests/security-lab-sanitizer.test.py
           python3 tests/rbac-policy.test.py
+          python3 tests/mfa-migration.test.py
       - name: Run ERROR-severity Semgrep checks
         run: |
           set -euo pipefail
