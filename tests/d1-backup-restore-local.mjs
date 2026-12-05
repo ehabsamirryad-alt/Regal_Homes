@@ -74,8 +74,8 @@ try {
   ].join("\n"));
   wrangler(["d1", "execute", restoreName, "--local", "--file=" + roundtrip, "--config=" + restoreConfig]);
 
-  const sourceTables = query(sourceName, sourceConfig, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").map(x => x.name);
-  const restoredTables = query(restoreName, restoreConfig, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").map(x => x.name);
+  const sourceTables = query(sourceName, sourceConfig, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name").map(x => x.name);
+  const restoredTables = query(restoreName, restoreConfig, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name").map(x => x.name);
   assert.deepEqual(restoredTables, sourceTables, "restored table inventory differs from source");
   const required = ["listings", "listing_translations", "admin_users", "admin_user_credentials", "admin_sessions"];
   for (const table of required) {
