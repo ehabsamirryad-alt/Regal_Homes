@@ -42,6 +42,6 @@ test("falls back to LibreTranslate when MyMemory blocks the Worker request",asyn
 test("provider quota and service errors fail safely instead of caching source text as a translation",async()=>{
   await assert.rejects(
     translateText("شقة للبيع","en",async url=>url.includes("mymemory.translated.net")?({ok:true,json:async()=>({responseStatus:429,responseDetails:"quota exceeded"})}):url.includes("libretranslate.de")?({ok:false,status:403}):({ok:false,status:503})),
-    /translation_providers_failed:mymemory_rejected_request:libretranslate_http_403\\|libretranslate_http_503/
+    /translation_providers_failed:mymemory_rejected_request:libretranslate_http_403\|libretranslate_http_503/
   );
 });
