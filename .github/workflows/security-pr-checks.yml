@@ -2,7 +2,7 @@ name: REGAL HOMES security pull-request checks
 
 on:
   push:
-    branches: ["security/l10-owner-immutability"]
+    branches: ["security/l10-owner-immutability", "security/l10-independent-auth"]
   pull_request:
     paths:
       - "worker.js"
@@ -42,6 +42,12 @@ jobs:
         run: |
           set -euo pipefail
           node --check worker.js
+          node --check admin-auth-l10.js
+          node --check tests/l10-auth-static.test.mjs
+          node --check tests/l10-auth-lifecycle.mjs
+          node --check tests/admin-ui-script.test.mjs
+          node --test tests/admin-ui-script.test.mjs
+          node --test tests/l10-auth-static.test.mjs
           node --check tests/security-lab-l8.mjs
           node --check tests/seed-security-lab-admin.mjs
           node --check tests/security-workflow-guard.mjs
@@ -111,12 +117,19 @@ jobs:
           exit 1
       - name: Run RBAC and session revocation integration suite
         run: node tests/rbac-session-lifecycle.mjs
+      - name: L10 independent identities, MFA and account-isolation lifecycle
+        run: node tests/l10-auth-lifecycle.mjs
+      - name: Print disposable Worker diagnostics on lab failure
+        if: failure()
+        run: tail -n 160 /tmp/regal-rbac-lab-worker.log || true
       - name: Upload sanitized RBAC lifecycle report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: regal-rbac-pr-lab-${{ github.run_id }}
-          path: /tmp/regal-rbac-report.json
+          path: |
+            /tmp/regal-rbac-report.json
+            /tmp/regal-l10-auth-report.json
           if-no-files-found: ignore
           retention-days: 7
       - name: Stop local Worker and remove synthetic secrets
@@ -124,4 +137,4 @@ jobs:
         shell: bash
         run: |
           if [ -f /tmp/regal-rbac-lab-worker.pid ]; then kill "$(cat /tmp/regal-rbac-lab-worker.pid)" 2>/dev/null || true; fi
-          rm -f /dev/shm/regal-l8-credentials.json /dev/shm/regal-l8-seed.sql /tmp/regal-rbac-report.json
+          rm -f /dev/shm/regal-l8-credentials.json /dev/shm/regal-l8-seed.sql /tmp/regal-rbac-report.json /tmp/regal-l10-auth-report.json
