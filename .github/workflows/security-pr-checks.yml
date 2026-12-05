@@ -84,6 +84,7 @@ jobs:
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=tests/rbac-lab-fixture.sql --config=wrangler.security-lab.toml
           node tests/seed-security-lab-admin.mjs
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=/dev/shm/regal-l8-seed.sql --config=wrangler.security-lab.toml
+          npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=tests/rbac-session-fixture.sql --config=wrangler.security-lab.toml
           rm -f /dev/shm/regal-l8-seed.sql
       - name: Start loopback-only Worker with ephemeral MFA key
         shell: bash
@@ -108,4 +109,4 @@ jobs:
         shell: bash
         run: |
           if [ -f /tmp/regal-rbac-lab-worker.pid ]; then kill "$(cat /tmp/regal-rbac-lab-worker.pid)" 2>/dev/null || true; fi
-          rm -f /dev/shm/regal-l8-credentials.json /dev/shm/regal-l8-seed.sql
+          rm -f /dev/shm/regal-l8-credentials.json /dev/shm/regal-l8-seed.sql /tmp/regal-rbac-report.json
