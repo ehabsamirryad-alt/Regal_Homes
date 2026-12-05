@@ -9,6 +9,7 @@ on:
     paths:
       - "index.html"
       - "worker.js"
+      - "package.json"
       - "styles.js"
       - "tests/css-browser-simulation.mjs"
       - "tests/aegis-visual-report.mjs"
