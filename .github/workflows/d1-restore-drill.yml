@@ -2,6 +2,11 @@ name: D1 encrypted backup restore drill (isolated database)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/d1-restore-drill.yml
 
 permissions:
   contents: read
@@ -20,51 +25,96 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "20"
+
       - name: Fetch latest encrypted backup from private backup branch
         env:
           GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           set -euo pipefail
           umask 077
-          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)" fetch origin d1-backups
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)" fetch --no-tags origin refs/heads/d1-backups:refs/remotes/origin/d1-backups
           latest="$(git ls-tree -r --name-only origin/d1-backups backups/d1 | sort -r | head -n 1)"
           test -n "$latest" || { echo "::error::No encrypted backup found on d1-backups."; exit 1; }
           git show "origin/d1-backups:$latest" > /dev/shm/regal-homes-d1.sql.enc
+          test "$(stat -c%s /dev/shm/regal-homes-d1.sql.enc)" -gt 33
           echo "Encrypted backup selected: $latest"
+
       - name: Decrypt and authenticate backup
         env:
           D1_BACKUP_ENCRYPTION_KEY: ${{ secrets.D1_BACKUP_ENCRYPTION_KEY }}
+        shell: bash
         run: |
           set -euo pipefail
           umask 077
           node scripts/d1-backup-crypto.mjs decrypt /dev/shm/regal-homes-d1.sql.enc /dev/shm/regal-homes-restore.sql
-          grep -q "CREATE TABLE" /dev/shm/regal-homes-restore.sql
+          grep -Eiq 'CREATE TABLE' /dev/shm/regal-homes-restore.sql
           chmod 600 /dev/shm/regal-homes-restore.sql
+          echo "Authenticated encrypted backup; plaintext remains in runner memory-backed storage only."
+
       - name: Restore into a new isolated D1 database and verify
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT_ID: "42eb84cda28788392a3b38a684fd16cb"
           PRODUCTION_D1_ID: "5822c8df-b109-411d-9832-e8ddfaab24cf"
           D1_BACKUP_ENCRYPTION_KEY: ${{ secrets.D1_BACKUP_ENCRYPTION_KEY }}
+        shell: bash
         run: |
           set -euo pipefail
+          umask 077
           test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$PRODUCTION_D1_ID"
           name="regal-homes-restore-drill-${GITHUB_RUN_ID}"
-          response="$(curl -fsS -X POST "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/d1/database" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data "$(printf '{"name":"%s"}' "$name")")"
-          DB_ID="$(printf '%s' "$response" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(!x.success||!x.result?.uuid)process.exit(2);process.stdout.write(x.result.uuid)})')"
-          test -n "$DB_ID"
+          response="$(curl -fsS -X POST "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/d1/database" \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data "$(printf '{"name":"%s"}' "$name")")"
+          DB_ID="$(printf '%s' "$response" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);process.stdout.write(x.result?.uuid || "")})')"
+
           cleanup() {
-            if ! curl -fsS -X DELETE "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/d1/database/$DB_ID" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const x=JSON.parse(s);if(!x.success)process.exit(1)}catch(e){process.exit(1)}})'; then
-              echo "::error::Temporary restore database deletion could not be verified."
-              rm -f /dev/shm/regal-homes-restore.sql /dev/shm/regal-homes-d1.sql.enc /tmp/wrangler.restore.toml
-              exit 1
+            status=$?
+            trap - EXIT
+            if [[ -n "${DB_ID:-}" ]]; then
+              delete_response="$(curl -sS -X DELETE "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/d1/database/$DB_ID" \
+                -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" || true)"
+              delete_ok="$(printf '%s' "$delete_response" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).success===true?"yes":"no")}catch{process.stdout.write("no")}})' || true)"
+              if [[ "$delete_ok" != "yes" ]]; then
+                echo "::error::Cloudflare did not confirm deletion of the temporary D1 database."
+                status=1
+              else
+                deleted=no
+                for attempt in 1 2 3 4 5 6; do
+                  http_code="$(curl -sS -o /dev/null -w '%{http_code}' \
+                    "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/d1/database/$DB_ID" \
+                    -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" || true)"
+                  if [[ "$http_code" == "404" ]]; then deleted=yes; break; fi
+                  sleep 2
+                done
+                if [[ "$deleted" != "yes" ]]; then
+                  echo "::error::Temporary D1 deletion could not be independently verified (HTTP $http_code)."
+                  status=1
+                else
+                  echo "Temporary D1 deletion independently verified (HTTP 404)."
+                fi
+              fi
             fi
             rm -f /dev/shm/regal-homes-restore.sql /dev/shm/regal-homes-d1.sql.enc /tmp/wrangler.restore.toml
+            exit "$status"
           }
-          trap cleanup EXIT
+
+          if [[ -n "$DB_ID" ]]; then trap cleanup EXIT; fi
+          test -n "$DB_ID" || { echo "::error::Cloudflare created no identifiable temporary D1 database."; exit 1; }
+          [[ "$DB_ID" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo "::error::Cloudflare returned an invalid D1 UUID."; exit 1; }
+          test "$DB_ID" != "$PRODUCTION_D1_ID" || { echo "::error::Refusing to use production D1 as the restore target."; exit 1; }
+
+          details="$(curl -fsS "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/d1/database/$DB_ID" \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")"
+          printf '%s' "$details" | EXPECTED_NAME="$name" EXPECTED_ID="$DB_ID" node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(!x.success||x.result?.uuid!==process.env.EXPECTED_ID||x.result?.name!==process.env.EXPECTED_NAME)process.exit(2)})'
+
           cat > /tmp/wrangler.restore.toml <<EOF
           name = "regal-homes-restore-drill"
           compatibility_date = "2026-12-04"
@@ -74,9 +124,11 @@ jobs:
           database_name = "$name"
           database_id = "$DB_ID"
           EOF
+
           npx --yes wrangler@4 d1 execute "$name" --remote --file=/dev/shm/regal-homes-restore.sql --config=/tmp/wrangler.restore.toml
           RESTORE_D1_ID="$DB_ID" node scripts/verify-d1-restore.mjs
-          echo "Isolated restore drill passed; temporary D1 database will now be deleted."
+          echo "Restore and verification passed; cleanup will now delete the isolated D1 database."
+
       - name: Erase any remaining restore plaintext
         if: always()
         shell: bash
