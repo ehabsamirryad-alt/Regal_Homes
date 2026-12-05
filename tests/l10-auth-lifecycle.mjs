@@ -52,8 +52,8 @@ function localD1Query(sql) {
 }
 async function login(username, password, cookies = jar(), secondFactor = true) {
   const first = await call("/api/admin/login", { method: "POST", data: { username, password }, cookies });
-  assert.ok([200,401,429,503].includes(first.status), "unexpected login response");
-  if (first.status !== 200 || !first.data.mfaRequired || !secondFactor) return first;
+  assert.equal(first.status, 200, "expected successful synthetic login for " + username + "; got " + first.status + " " + JSON.stringify(first.data));
+  if (!first.data.mfaRequired || !secondFactor) return first;
   const challenge = cookies.get("rh_user_mfa_challenge");
   assert.ok(challenge, "per-user MFA challenge cookie missing");
   if (!/^[a-z0-9._-]{3,40}$/i.test(username)) throw new Error("Unexpected synthetic test username");
