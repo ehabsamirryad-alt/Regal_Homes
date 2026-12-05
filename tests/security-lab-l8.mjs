@@ -143,6 +143,8 @@ const unauthDeviceRevoke = await call("/api/admin/security/device/revoke", { met
 assert(unauthDeviceRevoke.response.status === 401, "trusted-device revocation requires an authenticated admin session");
 
 await startLogin();
+const enrollmentLogin = await verify(await totpAt(decodeBase32(credentials.totpSecret), Math.floor(Date.now() / 30000)));
+assert(enrollmentLogin.response.status === 200 && enrollmentLogin.data.ok === true, "admin session is established with the original MFA secret before testing settings");
 const wrongEnrollPassword = await call("/api/admin/mfa/enroll/start", { method: "POST", body: { password: "wrong synthetic password" }, ip: "198.51.100.31" });
 assert(wrongEnrollPassword.response.status === 401, "MFA enrollment requires re-authentication with the current admin password");
 const enrollmentStart = await call("/api/admin/mfa/enroll/start", { method: "POST", body: { password: credentials.password }, ip: "198.51.100.32" });
