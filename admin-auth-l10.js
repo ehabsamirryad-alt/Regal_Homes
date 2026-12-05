@@ -4,7 +4,14 @@ import { createTotpSecret, totpUri, verifyTotp, encryptTotpSecret, decryptTotpSe
 const encoder = new TextEncoder();
 const token = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join("");
 const hash = async value => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value))), b => b.toString(16).padStart(2, "0")).join("");
-const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers } });
+const json = (body, status = 200, headers = {}) => {
+  const out = new Headers({ "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === "set-cookie") for (const item of (Array.isArray(value) ? value : [value])) out.append("set-cookie", item);
+    else out.set(key, value);
+  }
+  return new Response(JSON.stringify(body), { status, headers: out });
+};
 const cookie = (request, name) => {
   const found = (request.headers.get("Cookie") || "").match(new RegExp("(?:^|; )" + name + "=([a-f0-9]{64})(?:;|$)"));
   return found?.[1] || null;
@@ -175,7 +182,7 @@ export async function handleL10Auth(request, env, route) {
     if (current.role_id !== "owner") return json({ error: "إنشاء الحسابات متاح للمالك فقط." }, 403);
     try {
       const b = await body(request), username = typeof b.username === "string" ? b.username.trim().toLowerCase() : "", displayName = typeof b.displayName === "string" ? b.displayName.trim() : "";
-      if (!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(username) || displayName.length < 2 || displayName.length > 100 || typeof b.password !== "string" || b.password.length < 12 || b.password.length > 128 || !/[a-z]/.test(b.password) || !/[A-Z]/.test(b.password) || !/[0-9]/.test(b.password) || !/[^A-Za-z0-9]/.test(b.password) || !["viewer", "editor", "admin"].includes(b.roleId)) return json({ error: "بيانات الحساب غير صالحة. الدور المسموح: viewer/editor/admin فقط، وكلمة المرور 12 حرفاً مع تنوع الأحرف." }, 400);
+      if (!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(username) || displayName.length < 2 || displayName.length > 100 || typeof b.password !== "string" || b.password.length < 12 || b.password.length > 128 || !/[a-z]/.test(b.password) || !/[A-Z]/.test(b.password) || !/[0-9]/.test(b.password) || !/[^A-Za-z0-9]/.test(b.password) || b.roleId !== "viewer") return json({ error: "بيانات الحساب غير صالحة. الحساب الجديد يبدأ بدور viewer؛ فعّل MFA أولاً ثم يرفع المالك الصلاحيات، وكلمة المرور 12 حرفاً مع تنوع الأحرف." }, 400);
       const userId = crypto.randomUUID(), now = Date.now(), passwordHash = await createPasswordHash(b.password, token());
       await env.DB.batch([
         env.DB.prepare("INSERT INTO admin_users(user_id,username,display_name,role_id,enabled,created_at,updated_at) VALUES(?,?,?,?,1,?,?)").bind(userId, username, displayName, b.roleId, now, now),
@@ -265,6 +272,9 @@ export async function handleL10Auth(request, env, route) {
       await audit(env.DB, current.user_id, "mfa_enabled", "success", "totp_enrolled", now);
       return json({ ok: true, enabled: true, recoveryCodes: codes, reLoginRequired: true }, 200, { "set-cookie": clearCookie("rh_session") });
     } catch { return json({ error: "تعذر تفعيل MFA." }, 503); }
+  }
+  if (path === "/api/admin/mfa/disable" && method === "POST") {
+    return json({ error: "إيقاف MFA الذاتي غير متاح. اطلب من المالك إعادة ضبط MFA بعد التحقق من هويتك." }, 403);
   }
   if (path === "/api/admin/mfa/status" && method === "GET") {
     const current = await resolveL10Session(request, env);
