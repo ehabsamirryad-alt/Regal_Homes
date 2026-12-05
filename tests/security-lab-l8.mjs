@@ -107,8 +107,10 @@ const managerIdentity = await call("/api/admin/me", { cookieOverride: managerCoo
 assert(managerIdentity.response.status === 200 && managerIdentity.data.user?.role === "property_manager", "synthetic least-privilege identity resolves the assigned role");
 const managerListingsRead = await call("/api/admin/listings?limit=1", { cookieOverride: managerCookies });
 assert(managerListingsRead.response.status === 200, "property manager can read listings within its permission set");
-const managerListingCreate = await call("/api/admin/listings", { method: "POST", body: { title: "Forbidden synthetic listing", location: "L9 lab" }, cookieOverride: managerCookies });
-assert(managerListingCreate.response.status === 403, "property manager cannot create listings without explicit create permission");
+const managerListingCreate = await call("/api/admin/listings", { method: "POST", body: { title: "Synthetic manager draft", location: "L9 lab", status: "draft" }, cookieOverride: managerCookies });
+assert(managerListingCreate.response.status === 200 && typeof managerListingCreate.data.id === "string", "property manager can create a draft listing when explicitly granted create permission");
+const managerListingDelete = await call("/api/admin/listings/" + managerListingCreate.data.id, { method: "DELETE", cookieOverride: managerCookies });
+assert(managerListingDelete.response.status === 403, "property manager cannot delete listings without delete permission");
 const managerSecurity = await call("/api/admin/security", { cookieOverride: managerCookies });
 assert(managerSecurity.response.status === 403, "property manager cannot access security intelligence");
 const managerSessions = await call("/api/admin/sessions", { cookieOverride: managerCookies });
