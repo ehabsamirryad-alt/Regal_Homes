@@ -111,6 +111,8 @@ assert.equal(enrollmentRace.filter(result => result.status === 200).length, 1, "
 assert.ok(enrollmentRace.every(result => [200, 401, 409].includes(result.status)), "unexpected concurrent enrollment response: " + enrollmentRace.map(result => result.status).join(","));
 const recoveryCodes = enrollmentRace.find(result => result.status === 200).data.recoveryCodes;
 assert.equal(recoveryCodes.length, 10);
+assert.equal(Number(localD1Query("SELECT COUNT(*) AS n FROM admin_user_mfa_recovery_codes WHERE user_id='" + userId + "' AND used_at IS NULL")[0].n), 10, "exactly one recovery-code set must be persisted after the enrollment race");
+assert.equal(Number(localD1Query("SELECT COUNT(*) AS n FROM admin_user_mfa_enrollments WHERE user_id='" + userId + "'")[0].n), 0, "the claimed enrollment must be consumed");
 assert.equal((await call("/api/admin/rbac/me", { cookies: user })).status, 401);
 pass("independent AES-GCM TOTP enrollment creates ten one-time recovery codes, has exactly one concurrent confirmation winner, and revokes pre-MFA sessions");
 
