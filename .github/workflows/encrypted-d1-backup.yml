@@ -17,10 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          persist-credentials: true
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "20"
       - name: Validate backup encryption key
@@ -54,13 +54,15 @@ jobs:
           rm -f /tmp/regal-homes-d1.sql /tmp/regal-homes-d1-roundtrip.sql
           echo "BACKUP_FILE=/tmp/backup-output/regal-homes-d1-$stamp.sql.enc" >> "$GITHUB_ENV"
       - name: Store ciphertext in the existing private repository
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           mkdir -p /tmp/previous-backups
-          if git ls-remote --exit-code --heads origin d1-backups >/dev/null 2>&1; then
-            git fetch origin d1-backups
+          if git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)" ls-remote --exit-code --heads origin d1-backups >/dev/null 2>&1; then
+            git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)" fetch origin d1-backups
             git archive origin/d1-backups backups/d1 | tar -x -C /tmp/previous-backups
           fi
           git checkout --orphan backup-snapshot
@@ -76,5 +78,5 @@ jobs:
           test "$(find backups/d1 -maxdepth 1 -type f -name '*.sql.enc' | wc -l)" -ge 1
           git add backups/d1
           git commit -m "backup(d1): encrypted snapshot set (last 30)"
-          git push --force origin HEAD:d1-backups
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)" push --force origin HEAD:d1-backups
           echo "Encrypted backups stored in the same private repository; only the latest 30 snapshots remain referenced."

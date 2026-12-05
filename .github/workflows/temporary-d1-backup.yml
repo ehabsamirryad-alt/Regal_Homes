@@ -14,8 +14,10 @@ jobs:
   export:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "20"
       - name: Verify Cloudflare token and D1 access without exposing credentials
@@ -47,7 +49,7 @@ jobs:
           npx --yes wrangler@4 d1 export regal-homes-listings --remote --output=./regal-homes-production-backup.sql
           test -s ./regal-homes-production-backup.sql
       - name: Upload private short-lived backup artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: regal-homes-d1-backup
           path: ./regal-homes-production-backup.sql

@@ -99,7 +99,9 @@ assert(afterLogout.response.status === 401, "logout revokes the synthetic admin 
 await startLogin();
 const recovery = await verify(credentials.recoveryCode);
 assert(recovery.response.status === 200 && recovery.data.ok === true, "single-use recovery code accepted");
-await call("/api/admin/logout", { method: "POST" });
+await call("/api/admin/logout", { method: "POST", body: {} });
+const afterRecoveryLogout = await call("/api/admin/security");
+assert(afterRecoveryLogout.response.status === 401, "recovery-code session is revoked on logout");
 await startLogin();
 const reusedRecovery = await verify(credentials.recoveryCode);
 assert(reusedRecovery.response.status === 401, "reused recovery code rejected");

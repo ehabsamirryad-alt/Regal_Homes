@@ -28,11 +28,12 @@ jobs:
       D1_BACKUP_ENCRYPTION_KEY: ${{ secrets.D1_BACKUP_ENCRYPTION_KEY }}
       BASE_URL: http://127.0.0.1:8787
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: main
           fetch-depth: 1
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22.12.0"
       - name: Verify encrypted backup secret exists
@@ -41,10 +42,12 @@ jobs:
           set -euo pipefail
           test -n "$D1_BACKUP_ENCRYPTION_KEY" || { echo "::error::D1_BACKUP_ENCRYPTION_KEY is missing."; exit 1; }
       - name: Fetch latest encrypted D1 backup
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          git fetch --no-tags origin d1-backups
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)" fetch --no-tags origin d1-backups
           latest="$(git ls-tree -r --name-only origin/d1-backups backups/d1 | sort -r | head -n 1)"
           test -n "$latest" || { echo "::error::No encrypted D1 backup found."; exit 1; }
           git show "origin/d1-backups:$latest" > /tmp/regal-homes-lab.sql.enc
@@ -107,7 +110,7 @@ jobs:
           rm -f /tmp/regal-l8-credentials.json /tmp/regal-l8-seed.sql /tmp/regal-homes-source.sql /tmp/regal-homes-lab.sql.enc /tmp/regal-homes-security-lab.sql
       - name: Publish sanitized diagnostics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: regal-homes-security-lab-${{ github.run_id }}
           path: |
@@ -146,7 +149,7 @@ jobs:
       issues: write
     steps:
       - name: Open or update a security-lab finding
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
         with:
           script: |
             const title = "REGAL HOMES isolated security lab needs review";

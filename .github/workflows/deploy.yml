@@ -14,7 +14,6 @@ on:
       - "package.json"
       - "wrangler.toml"
       - "scripts/sync-homepage.mjs"
-      - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
 permissions:
@@ -29,13 +28,15 @@ jobs:
     if: ${{ !contains(github.event.head_commit.message || '', 'chore(sync):') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          persist-credentials: true
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "20"
       - name: Sync homepage into Worker source
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           node scripts/sync-homepage.mjs
           if ! git diff --quiet -- worker.js; then
@@ -43,7 +44,7 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add worker.js
             git commit -m "chore(sync): update Worker PAGE from index.html"
-            git push
+            git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)" push
           fi
       - name: Deploy to Cloudflare
         env:
