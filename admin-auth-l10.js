@@ -40,16 +40,17 @@ export async function resolveL10Session(request, env) {
     const raw = cookie(request, "rh_session"), device = cookie(request, "rh_device");
     if (!raw || !device) return null;
     const tokenHash = await hash(raw), deviceHash = await hash(device), now = Date.now();
-    const row = await env.DB.prepare("SELECT s.session_id,s.user_id,s.created_at,s.last_seen,s.expires_at,s.device_token_hash,s.mfa_verified,u.username,u.display_name,u.role_id,r.role_name,COALESCE(m.enabled,0) AS mfa_enabled,c.force_password_change FROM admin_sessions s JOIN trusted_devices td ON td.token_hash=? AND td.revoked=0 JOIN admin_users u ON u.user_id=s.user_id AND u.enabled=1 JOIN admin_roles r ON r.role_id=u.role_id JOIN admin_user_credentials c ON c.user_id=u.user_id LEFT JOIN admin_user_mfa m ON m.user_id=u.user_id WHERE s.token_hash=? AND s.expires_at>? AND s.revoked_at IS NULL").bind(deviceHash, tokenHash, now).first();
+    const row = await env.DB.prepare("SELECT s.session_id,s.user_id,s.created_at,s.last_seen,s.expires_at,s.device_token_hash,s.mfa_verified,u.username,u.display_name,u.role_id,r.role_name,COALESCE(m.enabled,0) AS mfa_enabled,m.secret_ciphertext AS mfa_secret,c.force_password_change FROM admin_sessions s JOIN trusted_devices td ON td.token_hash=? AND td.revoked=0 JOIN admin_users u ON u.user_id=s.user_id AND u.enabled=1 JOIN admin_roles r ON r.role_id=u.role_id JOIN admin_user_credentials c ON c.user_id=u.user_id LEFT JOIN admin_user_mfa m ON m.user_id=u.user_id WHERE s.token_hash=? AND s.expires_at>? AND s.revoked_at IS NULL").bind(deviceHash, tokenHash, now).first();
     if (!row || (row.device_token_hash && row.device_token_hash !== deviceHash)) return null;
-    if (Number(row.mfa_enabled) === 1 && Number(row.mfa_verified) !== 1) return null;
+    if (["owner", "admin", "editor"].includes(row.role_id) && Number(row.mfa_enabled) !== 1) return null;
+    if (Number(row.mfa_enabled) === 1 && (Number(row.mfa_verified) !== 1 || !row.mfa_secret)) return null;
     if (Number(row.force_password_change) === 1) return { ...row, token_hash: tokenHash, device_token_hash: deviceHash, restricted: true };
     if (now - Number(row.last_seen || 0) > 300000) await env.DB.prepare("UPDATE admin_sessions SET last_seen=? WHERE token_hash=? AND revoked_at IS NULL").bind(now, tokenHash).run();
     return { ...row, token_hash: tokenHash, device_token_hash: deviceHash, restricted: false };
   } catch { return null; }
 }
 
-async function createBoundSession(request, env, userId, mfaVerified, now, expectedPasswordHash, consumedChallengeHash = null) {
+async function createBoundSession(request, env, userId, mfaVerified, now, expectedPasswordHash, consumedChallengeHash = null, expectedMfaCiphertext = null) {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   const ua = (request.headers.get("User-Agent") || "unknown").slice(0, 240);
   let deviceToken = cookie(request, "rh_device"), deviceHash = deviceToken ? await hash(deviceToken) : "";
@@ -63,7 +64,7 @@ async function createBoundSession(request, env, userId, mfaVerified, now, expect
   const sessionToken = token(), sessionId = crypto.randomUUID();
   const tokenHash = await hash(sessionToken);
   const insert = consumedChallengeHash
-    ? await env.DB.prepare("INSERT INTO admin_sessions(token_hash,session_id,user_id,expires_at,mfa_verified,device_token_hash,created_at,last_seen,revoked_at) SELECT ?,?,?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM admin_users u JOIN admin_user_credentials c ON c.user_id=u.user_id JOIN admin_user_mfa m ON m.user_id=u.user_id JOIN admin_user_mfa_challenges ch ON ch.user_id=u.user_id WHERE u.user_id=? AND u.enabled=1 AND c.password_hash=? AND m.enabled=1 AND ch.token_hash=? AND ch.consumed_at=?)").bind(tokenHash, sessionId, userId, now + 8 * 60 * 60 * 1000, 1, deviceHash, now, now, userId, expectedPasswordHash, consumedChallengeHash, now).run()
+    ? await env.DB.prepare("INSERT INTO admin_sessions(token_hash,session_id,user_id,expires_at,mfa_verified,device_token_hash,created_at,last_seen,revoked_at) SELECT ?,?,?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM admin_users u JOIN admin_user_credentials c ON c.user_id=u.user_id JOIN admin_user_mfa m ON m.user_id=u.user_id JOIN admin_user_mfa_challenges ch ON ch.user_id=u.user_id WHERE u.user_id=? AND u.enabled=1 AND c.password_hash=? AND m.enabled=1 AND m.secret_ciphertext=? AND ch.token_hash=? AND ch.consumed_at=?)").bind(tokenHash, sessionId, userId, now + 8 * 60 * 60 * 1000, 1, deviceHash, now, now, userId, expectedPasswordHash, expectedMfaCiphertext, consumedChallengeHash, now).run()
     : await env.DB.prepare("INSERT INTO admin_sessions(token_hash,session_id,user_id,expires_at,mfa_verified,device_token_hash,created_at,last_seen,revoked_at) SELECT ?,?,?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM admin_users u JOIN admin_user_credentials c ON c.user_id=u.user_id WHERE u.user_id=? AND u.enabled=1 AND c.password_hash=?)").bind(tokenHash, sessionId, userId, now + 8 * 60 * 60 * 1000, 0, deviceHash, now, now, userId, expectedPasswordHash).run();
   if (Number(insert.meta?.changes || 0) !== 1) return null;
   return [cookieHeader("rh_session", sessionToken, 28800), cookieHeader("rh_device", deviceToken, 31536000), clearCookie("rh_mfa_challenge"), clearCookie("rh_user_mfa_challenge")];
@@ -84,6 +85,7 @@ export async function handleL10Auth(request, env, route) {
         await audit(env.DB, null, "login", "denied", "invalid_input", now);
         return json({ error: "بيانات الدخول غير صحيحة" }, 401);
       }
+      if (!await rate(env.DB, "l10-login-user:" + await hash(username), 10, 900000)) return json({ error: "محاولات كثيرة لهذا الحساب. حاول لاحقاً." }, 429, { "retry-after": "900" });
       const user = await env.DB.prepare("SELECT u.user_id,u.username,u.display_name,u.role_id,u.enabled,c.password_hash,c.force_password_change,COALESCE(m.enabled,0) AS mfa_enabled FROM admin_users u JOIN admin_user_credentials c ON c.user_id=u.user_id LEFT JOIN admin_user_mfa m ON m.user_id=u.user_id WHERE lower(u.username)=?").bind(username).first();
       if (!user || Number(user.enabled) !== 1 || !user.password_hash) {
         await verifyPasswordHash("pbkdf2-sha256$100000$" + "0".repeat(64) + "$" + "0".repeat(64), b.password).catch(() => {});
@@ -91,6 +93,7 @@ export async function handleL10Auth(request, env, route) {
         return json({ error: "بيانات الدخول غير صحيحة" }, 401);
       }
       if (!await rate(env.DB, "l10-login-user:" + await hash(username), 10, 900000)) return json({ error: "محاولات كثيرة لهذا الحساب. حاول لاحقاً." }, 429, { "retry-after": "900" });
+      if (["owner", "admin", "editor"].includes(user.role_id) && Number(user.mfa_enabled) !== 1) return json({ error: "هذا الحساب ذو صلاحيات مرتفعة ويجب إعداد MFA قبل تسجيل الدخول." }, 503);
       const verified = await verifyPasswordHash(user.password_hash, b.password);
       if (!verified.valid) {
         await audit(env.DB, user.user_id, "login", "denied", "invalid_credentials", now);
@@ -98,9 +101,10 @@ export async function handleL10Auth(request, env, route) {
       }
       if (verified.upgradedHash) await env.DB.prepare("UPDATE admin_user_credentials SET password_hash=?,password_changed_at=? WHERE user_id=? AND password_hash=?").bind(verified.upgradedHash, now, user.user_id, user.password_hash).run();
       await env.DB.prepare("DELETE FROM admin_user_mfa_challenges WHERE expires_at<=? OR consumed_at IS NOT NULL").bind(now).run();
-      const previousSession = cookie(request, "rh_session"), previousDevice = cookie(request, "rh_device");
+      const previousSession = cookie(request, "rh_session"), previousDevice = cookie(request, "rh_device"), previousChallenge = cookie(request, "rh_user_mfa_challenge");
       if (previousSession) await env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now, await hash(previousSession)).run();
       if (previousDevice) await env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE device_token_hash=? AND revoked_at IS NULL").bind(now, await hash(previousDevice)).run();
+      if (previousChallenge) await env.DB.prepare("DELETE FROM admin_user_mfa_challenges WHERE token_hash=? AND consumed_at IS NULL").bind(await hash(previousChallenge)).run();
       await env.DB.prepare("DELETE FROM admin_user_mfa_challenges WHERE user_id=? AND consumed_at IS NULL").bind(user.user_id).run();
       if (Number(user.mfa_enabled) === 1) {
         const challenge = token(), challengeHash = await hash(challenge);
@@ -122,10 +126,11 @@ export async function handleL10Auth(request, env, route) {
     if (!challenge) return json({ error: "انتهت جلسة التحقق. سجل الدخول من جديد." }, 401, { "set-cookie": clearCookie("rh_user_mfa_challenge") });
     try {
       if (!env.MFA_ENCRYPTION_KEY) return json({ error: "MFA encryption key unavailable." }, 503);
-      if (!await rate(env.DB, "l10-mfa:" + ip, 5, 300000)) return json({ error: "محاولات تحقق كثيرة." }, 429, { "retry-after": "300" });
+      if (!await rate(env.DB, "l10-mfa:" + ip, 10, 300000)) return json({ error: "محاولات تحقق كثيرة." }, 429, { "retry-after": "300" });
       const challengeHash = await hash(challenge);
       const row = await env.DB.prepare("SELECT token_hash,user_id,expires_at,attempts,ip FROM admin_user_mfa_challenges WHERE token_hash=? AND consumed_at IS NULL").bind(challengeHash).first();
       if (!row || Number(row.expires_at) <= now || row.ip !== ip || Number(row.attempts) >= 5) return json({ error: "انتهت صلاحية التحقق أو تجاوزت المحاولات." }, 401, { "set-cookie": clearCookie("rh_user_mfa_challenge") });
+      if (!await rate(env.DB, "l10-mfa-user:" + row.user_id, 5, 300000)) return json({ error: "محاولات تحقق كثيرة لهذا الحساب." }, 429, { "retry-after": "300" });
       const b = await body(request), code = String(b.code || "").trim();
       const mfa = await env.DB.prepare("SELECT enabled,secret_ciphertext,last_totp_counter FROM admin_user_mfa WHERE user_id=?").bind(row.user_id).first();
       const activeUser = await env.DB.prepare("SELECT u.enabled,c.password_hash,c.force_password_change FROM admin_users u JOIN admin_user_credentials c ON c.user_id=u.user_id WHERE u.user_id=?").bind(row.user_id).first();
@@ -153,7 +158,7 @@ export async function handleL10Auth(request, env, route) {
       }
       const consumed = await env.DB.prepare("UPDATE admin_user_mfa_challenges SET consumed_at=? WHERE token_hash=? AND consumed_at IS NULL AND expires_at>? AND attempts<5").bind(now, challengeHash, now).run();
       if (Number(consumed.meta?.changes || 0) !== 1) return json({ error: "تم استهلاك طلب التحقق بالفعل." }, 409);
-      const cookies = await createBoundSession(request, env, row.user_id, true, now, activeUser.password_hash, challengeHash);
+      const cookies = await createBoundSession(request, env, row.user_id, true, now, activeUser.password_hash, challengeHash, mfa.secret_ciphertext);
       if (!cookies) return json({ error: "تعذر إنشاء الجلسة؛ ربما تغيرت حالة الحساب أو استُهلك طلب التحقق." }, 409, { "set-cookie": clearCookie("rh_user_mfa_challenge") });
       await audit(env.DB, row.user_id, "mfa_verify", "success", usedRecovery ? "recovery_code" : "totp", now);
       return json({ ok: true, mfaVerified: true, forcePasswordChange: Number(activeUser.force_password_change) === 1 }, 200, { "set-cookie": cookies });
@@ -229,6 +234,12 @@ export async function handleL10Auth(request, env, route) {
         ]);
         await audit(env.DB, targetId, b.enabled ? "user_enabled" : "user_disabled", "success", "owner_action");
         return json({ ok: true, enabled: b.enabled, sessionsRevoked: true });
+      }
+      if (b.revokeSessions === true) {
+        const result = await env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL").bind(Date.now(), targetId).run();
+        await env.DB.prepare("DELETE FROM admin_user_mfa_challenges WHERE user_id=?").bind(targetId).run();
+        await audit(env.DB, targetId, "sessions_revoked", "revoked", "owner_action");
+        return json({ ok: true, revoked: Number(result.meta?.changes || 0) });
       }
       if (b.resetMfa === true && b.roleId !== undefined) return json({ error: "نفّذ إعادة ضبط MFA وتغيير الدور في عمليتين منفصلتين." }, 400);
       if (b.roleId !== undefined) {
