@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 const worker = await readFile(new URL("../worker.js", import.meta.url), "utf8");
 const migration = await readFile(new URL("../database/rbac-session-revocation.sql", import.meta.url), "utf8");
+const sentinelMigration = await readFile(new URL("../database/sentinel-activity.sql", import.meta.url), "utf8");
 
 test("RBAC denies access unless an explicit role-permission grant exists", () => {
   assert.match(worker, /const hasPermission=async\(permissionId\)=>[\s\S]*?allowed=1/);
@@ -52,6 +53,6 @@ test("REGAL SENTINEL exposes a separate protected admin dashboard and read API",
 test("Minute monitor stores deduplicated advisory findings without self-modifying code", () => {
   assert.match(worker, /async scheduled\(controller,env,ctx\)/);
   assert.match(worker, /async function upsertSentinelFinding/);
-  assert.match(migration, /fingerprint TEXT NOT NULL UNIQUE/);
+  assert.match(sentinelMigration, /fingerprint TEXT NOT NULL UNIQUE/);
   assert.match(worker, /لا يغيّر الكود أو الصلاحيات ولا ينشر تحديثات تلقائياً/);
 });
