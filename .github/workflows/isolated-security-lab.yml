@@ -156,7 +156,12 @@ jobs:
             echo "- L8/L9: synthetic admin lifecycle, MFA enrollment/disable/re-enrollment, recovery replay, device revocation, session invalidation, cross-origin chains"
             echo "- Synthetic MFA key and credentials exist only in the isolated runner; production credentials are never read"
             echo "- Automatic production code changes/deployments: disabled; findings require review"
-            if [ -f /tmp/regal-rbac-report.json ]; then\n              echo ""\n              echo "### RBAC and session revocation results"\n              cat /tmp/regal-rbac-report.json\n            fi\n            if [ -f /tmp/regal-l8-report.json ]; then
+            if [ -f /tmp/regal-rbac-report.json ]; then
+              echo ""
+              echo "### RBAC and session revocation results"
+              cat /tmp/regal-rbac-report.json
+            fi
+            if [ -f /tmp/regal-l8-report.json ]; then
               echo ""
               echo "### L8 machine-readable results"
               cat /tmp/regal-l8-report.json
