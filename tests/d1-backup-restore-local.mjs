@@ -45,6 +45,8 @@ const count = (name, config, table) => {
   return Number(rows[0]?.n ?? -1);
 };
 try {
+  // Seed one harmless synthetic listing so the restore test proves non-empty business data survives.
+  wrangler(["d1", "execute", sourceName, "--local", "--command=INSERT OR REPLACE INTO listings(id,title,deal_type,property_type,location,created_at,updated_at) VALUES('d1-restore-fixture','Encrypted restore fixture','sale','apartment','Madinaty','2026-12-05','2026-12-05')", "--config=" + sourceConfig]);
   wrangler(["d1", "export", sourceName, "--local", "--output=" + plain, "--config=" + sourceConfig]);
   const source = await readFile(plain);
   assert.ok(source.length > 1000, "D1 export is unexpectedly small");
