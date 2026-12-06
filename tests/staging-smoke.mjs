@@ -178,44 +178,59 @@ if (!status.data.configured) {
 
 let login = await request("/api/admin/login", { method: "POST", body: { password: adminPassword } });
 let totpSecret = process.env.RH_STAGING_TOTP_SECRET || "";
+const runMfaTest = process.env.RH_STAGING_RUN_MFA_TEST === "1";
+let recoveryCodes = [];
 if (login.status !== 200) throw new Error("Staging admin password login failed with HTTP " + login.status);
 
-if (login.data.mfaRequired !== true) {
-  // First setup: enroll MFA, verify it, and persist the returned TOTP seed as a
-  // Preview-only Vercel secret in the follow-up setup step.
+if (login.data.mfaRequired === true) {
+  if (!totpSecret) throw new Error("MFA is already enabled but the Preview-only TOTP secret is not configured.");
+  await waitForNextTotpWindow();
+  const verified = await request("/api/admin/mfa/verify", { method: "POST", body: { code: totp(totpSecret) }, authenticated: true });
+  record("Password plus TOTP creates an authenticated admin session", verified.status === 200 && verified.data.ok === true && cookieJar.has("rh_session") && cookieJar.has("rh_device"), { status: verified.status, sessionIssued: cookieJar.has("rh_session"), deviceBound: cookieJar.has("rh_device") });
+  if (verified.status !== 200 || !cookieJar.has("rh_session")) throw new Error("TOTP verification did not create an admin session.");
+} else if (runMfaTest) {
+  record("Password-only staging login creates a temporary enrollment session", cookieJar.has("rh_session"), { sessionIssued: cookieJar.has("rh_session") });
   const start = await request("/api/admin/mfa/enroll/start", { method: "POST", body: { password: adminPassword }, authenticated: true });
   if (start.status !== 200 || typeof start.data.secret !== "string") {
     throw new Error("Staging MFA enrollment could not be started (HTTP " + start.status + ").");
   }
   totpSecret = start.data.secret;
-  const confirmCode = totp(totpSecret);
-  const confirm = await request("/api/admin/mfa/enroll/confirm", { method: "POST", body: { code: confirmCode }, authenticated: true });
-  record("Authenticated MFA enrollment and recovery-code generation", confirm.status === 200 && confirm.data.ok === true && Array.isArray(confirm.data.recoveryCodes) && confirm.data.recoveryCodes.length === 10, { status: confirm.status, recoveryCodes: confirm.data.recoveryCodes?.length || 0 });
-  if (confirm.status !== 200 || !Array.isArray(confirm.data.recoveryCodes) || confirm.data.recoveryCodes.length !== 10) {
-    throw new Error("Staging MFA enrollment confirmation failed.");
-  }
-  if (!process.env.RH_STAGING_TOTP_SECRET) {
-    console.log("STAGING_TOTP_SECRET_FOR_VERCEL_ENV=" + totpSecret);
-  }
+  const confirm = await request("/api/admin/mfa/enroll/confirm", { method: "POST", body: { code: totp(totpSecret) }, authenticated: true });
+  recoveryCodes = confirm.data.recoveryCodes || [];
+  record("Authenticated MFA enrollment and recovery-code generation", confirm.status === 200 && confirm.data.ok === true && recoveryCodes.length === 10, { status: confirm.status, recoveryCodes: recoveryCodes.length });
+  if (confirm.status !== 200 || recoveryCodes.length !== 10) throw new Error("Staging MFA enrollment confirmation failed.");
+
   cookieJar.clear();
   await waitForNextTotpWindow();
   login = await request("/api/admin/login", { method: "POST", body: { password: adminPassword } });
-} else {
-  if (!totpSecret) throw new Error("MFA is already enabled but the Preview-only TOTP secret is not configured.");
-  await waitForNextTotpWindow();
-}
+  if (login.status !== 200 || login.data.mfaRequired !== true || !cookieJar.has("rh_mfa_challenge")) {
+    throw new Error("Password login did not create the expected MFA challenge after enrollment.");
+  }
 
-if (login.status !== 200 || login.data.mfaRequired !== true || !cookieJar.has("rh_mfa_challenge")) {
-  throw new Error("Password login did not create the expected MFA challenge.");
+  const recoveryLogin = await request("/api/admin/mfa/verify", { method: "POST", body: { code: recoveryCodes[0] }, authenticated: true });
+  record("One-time recovery code creates an authenticated session", recoveryLogin.status === 200 && recoveryLogin.data.ok === true && cookieJar.has("rh_session"), { status: recoveryLogin.status });
+  if (recoveryLogin.status !== 200 || !cookieJar.has("rh_session")) throw new Error("Recovery-code login failed.");
+
+  await request("/api/admin/logout", { method: "POST", body: {}, authenticated: true });
+  const replayLogin = await request("/api/admin/login", { method: "POST", body: { password: adminPassword } });
+  if (replayLogin.status !== 200 || replayLogin.data.mfaRequired !== true) throw new Error("Could not create a second MFA challenge for recovery-code replay testing.");
+  const replay = await request("/api/admin/mfa/verify", { method: "POST", body: { code: recoveryCodes[0] }, authenticated: true });
+  record("Used recovery code is rejected on replay", replay.status === 401 && !cookieJar.has("rh_session"), { status: replay.status });
+
+  await waitForNextTotpWindow();
+  const verified = await request("/api/admin/mfa/verify", { method: "POST", body: { code: totp(totpSecret) }, authenticated: true });
+  record("Password plus TOTP creates an authenticated admin session", verified.status === 200 && verified.data.ok === true && cookieJar.has("rh_session") && cookieJar.has("rh_device"), { status: verified.status, sessionIssued: cookieJar.has("rh_session"), deviceBound: cookieJar.has("rh_device") });
+  if (verified.status !== 200 || !cookieJar.has("rh_session")) throw new Error("TOTP verification did not create an admin session.");
+} else {
+  record("Password-only admin session is available in isolated staging", login.data.ok === true && cookieJar.has("rh_session"), { sessionIssued: cookieJar.has("rh_session") });
+  if (!cookieJar.has("rh_session")) throw new Error("Password login did not create an admin session.");
 }
-const verified = await request("/api/admin/mfa/verify", { method: "POST", body: { code: totp(totpSecret) }, authenticated: true });
-record("Password plus TOTP creates an authenticated admin session", verified.status === 200 && verified.data.ok === true && cookieJar.has("rh_session") && cookieJar.has("rh_device"), { status: verified.status, sessionIssued: cookieJar.has("rh_session"), deviceBound: cookieJar.has("rh_device") });
-if (verified.status !== 200 || !cookieJar.has("rh_session")) throw new Error("TOTP verification did not create an admin session.");
 
 const authStatus = await adminCall("Authenticated admin status is recognized", "/api/admin/status", {}, [200]);
 record("Authenticated admin status reports logged in", authStatus.data.loggedIn === true && authStatus.data.deviceRecognized === true, { loggedIn: authStatus.data.loggedIn, deviceRecognized: authStatus.data.deviceRecognized });
 const mfaStatus = await adminCall("Authenticated MFA status is readable", "/api/admin/mfa/status", {}, [200]);
-record("MFA remains enabled on staging", mfaStatus.data.enabled === true, { enabled: mfaStatus.data.enabled });
+const expectedMfaEnabled = runMfaTest || login.data.mfaRequired === true;
+record("Staging MFA state matches this test mode", mfaStatus.data.enabled === expectedMfaEnabled, { enabled: mfaStatus.data.enabled, expected: expectedMfaEnabled });
 const security = await adminCall("Authenticated security center is readable", "/api/admin/security", {}, [200]);
 record("Security center returns structured events and devices", Array.isArray(security.data.events) && Array.isArray(security.data.devices), { events: Array.isArray(security.data.events), devices: Array.isArray(security.data.devices) });
 
@@ -258,11 +273,17 @@ if (draftId) {
   record("Deleted draft is absent from admin listing manager", !listAfterDelete.data.items?.some(item => item.id === draftId));
 }
 
-// Leave the isolated test Worker protected by MFA. The Preview-only TOTP secret
-// is needed on subsequent builds; logout removes this build's session.
-await adminCall("Logout revokes the staging admin session", "/api/admin/logout", { method: "POST", body: {} }, [200]);
+if (runMfaTest) {
+  await waitForNextTotpWindow();
+  const disabled = await adminCall("Disable MFA after the isolated lifecycle test", "/api/admin/mfa/disable", {
+    method: "POST", body: { password: adminPassword, code: totp(totpSecret) }
+  }, [200]);
+  record("MFA cleanup leaves the staging account in password-only test mode", disabled.data.ok === true && disabled.data.enabled === false, { status: disabled.status, enabled: disabled.data.enabled });
+} else {
+  await adminCall("Logout revokes the staging admin session", "/api/admin/logout", { method: "POST", body: {} }, [200]);
+}
 const afterLogout = await request("/api/admin/status");
-record("Logout leaves no active admin session", afterLogout.data.loggedIn === false, { loggedIn: afterLogout.data.loggedIn });
+record("Test run leaves no active admin session", afterLogout.data.loggedIn === false, { loggedIn: afterLogout.data.loggedIn });
 
 const failed = results.filter(result => !result.ok);
 console.log(JSON.stringify({
