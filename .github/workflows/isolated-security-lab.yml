@@ -70,6 +70,26 @@ jobs:
           umask 077
           npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=/dev/shm/regal-homes-security-lab.sql --config=wrangler.security-lab.toml
           rm -f /dev/shm/regal-homes-security-lab.sql
+      - name: Apply additive RBAC and session-revocation migration in isolated D1
+        shell: bash
+        run: |
+          set -euo pipefail
+          has_session_column=0
+          has_rbac_tables=1
+          if npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --command="SELECT session_id FROM admin_sessions LIMIT 0" --config=wrangler.security-lab.toml >/dev/null 2>&1; then has_session_column=1; fi
+          for table in admin_roles admin_permissions admin_role_permissions admin_users; do
+            if ! npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --command="SELECT * FROM $table LIMIT 0" --config=wrangler.security-lab.toml >/dev/null 2>&1; then has_rbac_tables=0; fi
+          done
+          if [ "$has_session_column" = "1" ] && [ "$has_rbac_tables" = "1" ]; then
+            echo "RBAC/session schema already exists in the restored snapshot; migration skipped."
+          elif [ "$has_session_column" = "0" ] && [ "$has_rbac_tables" = "0" ]; then
+            npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/rbac-session-revocation.sql --config=wrangler.security-lab.toml
+          else
+            echo "::error::Partial RBAC/session schema detected; refusing an unsafe partial re-migration."
+            exit 1
+          fi
+      - name: Apply idempotent REGAL SENTINEL schema in isolated D1
+        run: npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=database/sentinel-activity.sql --config=wrangler.security-lab.toml
       - name: Seed synthetic admin and MFA in isolated D1
         run: |
           set -euo pipefail
@@ -106,6 +126,12 @@ jobs:
         run: node tests/security-lab-fuzz.mjs
       - name: L8/L9 synthetic admin, MFA lifecycle, recovery, device revocation and attack-chain suite
         run: node tests/security-lab-l8.mjs
+      - name: RBAC source guard tests
+        run: node --test tests/rbac-static.test.mjs
+      - name: Seed two synthetic session-revocation targets in isolated D1
+        run: npx --yes wrangler@4.171.0 d1 execute regal-homes-security-lab --local --file=tests/rbac-session-fixture.sql --config=wrangler.security-lab.toml
+      - name: RBAC and independent session revocation lifecycle
+        run: node tests/rbac-session-lifecycle.mjs
       - name: Stop isolated Worker
         if: always()
         shell: bash
@@ -122,6 +148,7 @@ jobs:
           path: |
             /tmp/regal-homes-security-lab-worker.log
             /tmp/regal-l8-report.json
+            /tmp/regal-rbac-report.json
           if-no-files-found: ignore
           retention-days: 14
       - name: Security lab summary
@@ -140,6 +167,11 @@ jobs:
             echo "- L8/L9: synthetic admin lifecycle, MFA enrollment/disable/re-enrollment, recovery replay, device revocation, session invalidation, cross-origin chains"
             echo "- Synthetic MFA key and credentials exist only in the isolated runner; production credentials are never read"
             echo "- Automatic production code changes/deployments: disabled; findings require review"
+            if [ -f /tmp/regal-rbac-report.json ]; then
+              echo ""
+              echo "### RBAC and session revocation results"
+              cat /tmp/regal-rbac-report.json
+            fi
             if [ -f /tmp/regal-l8-report.json ]; then
               echo ""
               echo "### L8 machine-readable results"

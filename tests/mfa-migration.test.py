@@ -127,6 +127,7 @@ expected_bootstrap_tables = {
     "public_page_visits", "security_ai_reports", "security_events", "trusted_devices",
     "admin_mfa_config", "admin_mfa_enrollments", "admin_mfa_recovery_codes",
     "admin_mfa_challenges",
+    "admin_roles", "admin_permissions", "admin_role_permissions", "admin_users", "sentinel_activity",
 }
 assert bootstrap_tables == expected_bootstrap_tables, (
     f"Fresh schema bootstrap is incomplete: {sorted(expected_bootstrap_tables - bootstrap_tables)}"
@@ -141,7 +142,8 @@ expected_indexes = {
     "idx_security_events_created", "idx_trusted_devices_seen",
     "listings_created_idx", "listings_public_idx",
     "idx_admin_mfa_challenges_expiry", "idx_admin_mfa_recovery_unused",
-    "idx_admin_sessions_device",
+    "idx_admin_sessions_device", "idx_admin_sessions_user_active",
+    "idx_sentinel_activity_state_time", "idx_sentinel_activity_severity_time",
 }
 assert bootstrap_indexes == expected_indexes, (
     f"Fresh schema indexes are incomplete: {sorted(expected_indexes - bootstrap_indexes)}"
