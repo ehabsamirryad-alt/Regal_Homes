@@ -1,0 +1,161 @@
+name: REGAL HOMES continuous quality and security review
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: regal-quality-review-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality-security-review:
+    name: Application, UX, dependency and source review
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout reviewed commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+
+      - name: Install project test dependencies
+        run: npm install --no-audit --no-fund --no-package-lock
+
+      - name: JavaScript and configuration syntax
+        run: npm run test:syntax
+
+      - name: Static application security checks
+        run: npm run test:static
+
+      - name: Unit and authentication tests
+        run: npm run test:unit
+
+      - name: Chromium public and admin responsive UX simulation
+        run: npm run test:browser
+
+      - name: Dependency vulnerability report
+        id: npm_audit
+        continue-on-error: true
+        shell: bash
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm audit --json > /tmp/regal-npm-audit.json || true
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const p="/tmp/regal-npm-audit.json";
+          const d=fs.existsSync(p)?JSON.parse(fs.readFileSync(p,"utf8")):{};
+          const v=d.metadata?.vulnerabilities||{};
+          const summary={info:v.info||0,low:v.low||0,moderate:v.moderate||0,high:v.high||0,critical:v.critical||0};
+          fs.writeFileSync("/tmp/regal-npm-audit-summary.json",JSON.stringify(summary,null,2));
+          console.log("Dependency audit:",summary);
+          NODE
+
+      - name: Install Semgrep and zizmor
+        run: |
+          python -m pip install --disable-pip-version-check semgrep zizmor
+
+      - name: Source security scan (Semgrep)
+        id: semgrep
+        continue-on-error: true
+        run: semgrep scan --config auto --json --output /tmp/regal-semgrep.json .
+
+      - name: GitHub Actions workflow security scan (zizmor)
+        id: zizmor
+        continue-on-error: true
+        run: zizmor --no-exit-codes --format=json .github/workflows > /tmp/regal-zizmor.json
+
+      - name: Build review summary
+        if: always()
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const read=(p,f)=>{try{return JSON.parse(fs.readFileSync(p,"utf8"))}catch{return f}};
+          const sem=read("/tmp/regal-semgrep.json",{results:[],errors:[]});
+          const npm=read("/tmp/regal-npm-audit-summary.json",{});
+          const ziz=read("/tmp/regal-zizmor.json",[]);
+          const z=Array.isArray(ziz)?ziz:(ziz.findings||ziz.results||[]);
+          const findings=sem.results||[];
+          const sev={ERROR:0,WARNING:0,INFO:0};
+          for(const x of findings){const s=(x.extra?.severity||"INFO").toUpperCase();sev[s]=(sev[s]||0)+1;}
+          const report=[
+            "# REGAL HOMES — Continuous Quality & Security Review",
+            "",
+            "## Automated checks",
+            "- Syntax, static application security, unit tests and Chromium UX simulation are executed as required checks.",
+            "- Chromium simulation covers the public homepage and admin layout at desktop and mobile viewport sizes; it is not a physical-device test.",
+            "- Vercel independently builds a Preview for this commit; check the Vercel deployment status for READY/ERROR.",
+            "",
+            "## Source scan findings",
+            `- Semgrep findings: ${findings.length} (ERROR: ${sev.ERROR||0}, WARNING: ${sev.WARNING||0}, INFO: ${sev.INFO||0})`,
+            `- Workflow review (zizmor): ${z.length} findings`,
+            `- Dependency audit: critical ${npm.critical??"unknown"}, high ${npm.high??"unknown"}, moderate ${npm.moderate??"unknown"}, low ${npm.low??"unknown"}`,
+            "",
+            "## Review policy",
+            "- Findings are recommendations for human triage, not proof of exploitability.",
+            "- No automatic source edits, credential changes, database migrations or production deployments are performed by this review.",
+            "- Production release requires a separate reviewed deployment step.",
+            "",
+            "## Top Semgrep findings",
+            ...(findings.slice(0,20).map(x=>`- [${x.extra?.severity||"unknown"}] ${x.check_id||"rule"} — ${x.path||"?"}:${x.start?.line||"?"} — ${(x.extra?.message||"").replace(/\s+/g," ").slice(0,180)}`)),
+            "",
+            `Commit: ${process.env.GITHUB_SHA}`
+          ].join("\n");
+          fs.writeFileSync("/tmp/regal-quality-review.md",report);
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,report+"\n");
+          NODE
+
+      - name: Upload detailed audit reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: regal-quality-security-review-${{ github.run_id }}
+          path: |
+            /tmp/regal-quality-review.md
+            /tmp/regal-semgrep.json
+            /tmp/regal-zizmor.json
+            /tmp/regal-npm-audit.json
+            /tmp/regal-npm-audit-summary.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Publish review to pull request
+        if: github.event_name == 'pull_request' && always()
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
+        with:
+          script: |
+            const fs = require("fs");
+            const marker = "<!-- regal-quality-security-review -->";
+            const report = fs.existsSync("/tmp/regal-quality-review.md")
+              ? fs.readFileSync("/tmp/regal-quality-review.md","utf8")
+              : "The automated review did not produce a report. Inspect the workflow logs.";
+            const body = marker + "\n" + report + "\n\n[Open workflow run](https://github.com/" + context.repo.owner + "/" + context.repo.repo + "/actions/runs/" + context.runId + ")";
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner, repo: context.repo.repo,
+              issue_number: context.issue.number, per_page: 100
+            });
+            const previous = comments.find(c => c.user?.type === "Bot" && c.body?.includes(marker));
+            if (previous) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner, repo: context.repo.repo,
+                comment_id: previous.id, body
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner, repo: context.repo.repo,
+                issue_number: context.issue.number, body
+              });
+            }
