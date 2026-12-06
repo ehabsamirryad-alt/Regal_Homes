@@ -2,34 +2,40 @@
 
 This project uses Vercel only as an isolated preview/build environment. Cloudflare Workers remains the production host and production source of truth.
 
-## What Vercel can verify
+## Vercel preview
 
-- Build-time static security guardrails: `npm run test:static`.
-- Node.js unit tests: `npm run test:unit`.
-- The public static homepage preview served from `index.html`.
-- Preview deployment status and build logs.
+- Vercel builds only the static public homepage and stylesheet into `dist/`.
+- Every build runs JavaScript syntax checks, static security guardrails, Node.js unit tests, and a remote smoke suite against the dedicated staging Worker.
+- Vercel preview links remain protected by Vercel authentication.
+- The static preview is for presentation review; it does not provide the Cloudflare Worker APIs or a production Admin session.
 
-The Vercel build runs `npm run verify`. No package dependencies are required.
+## Isolated Cloudflare Worker/Admin test environment
 
-## Important runtime boundary
+The dedicated test Worker is `regal-homes-mfa-staging` at:
 
-The production application is a Cloudflare Worker. It depends on Cloudflare-specific bindings and services:
+`https://regal-homes-mfa-staging.regalhomes.workers.dev`
 
-- D1 binding `DB` (production database).
-- AI binding `AI`.
-- Cloudflare Worker request/runtime APIs.
-- A per-minute Worker Cron trigger.
+It uses a separate D1 database named `regal-homes-mfa-staging`, not the production database. The staging database was checked before enabling its workers.dev hostname: listings, sessions, trusted devices, public visits, security events, and MFA recovery-code counts were all zero.
 
-Vercel's static preview does not emulate those services and does not execute `worker.js` as a Cloudflare Worker. Therefore the Vercel preview is suitable for homepage/static asset review and build-time tests, not admin/API/database/MFA/cron acceptance testing. Those runtime tests must use an isolated Cloudflare test Worker and isolated test D1 database, never production credentials or records.
+The staging Worker has its own `MFA_ENCRYPTION_KEY` secret and an AI binding. No production credentials or production D1 binding are used. Its workers.dev hostname is enabled for remote tests; Preview URLs remain disabled. The staging Worker has no Cron trigger configured, so tests cannot run production scheduled jobs.
 
-## Safety rules
+The staging runtime smoke suite is `tests/staging-smoke.mjs`. It tests public health/homepage/listing routes, response security headers, admin unauthenticated access, CSRF/origin checks, content-type enforcement, request-size limits, and MFA/device endpoints without logging in or changing listing/admin data.
 
-- Never copy Cloudflare production secrets, D1 credentials, admin credentials, sessions, or production data into Vercel.
-- Do not attach the production D1 database to Vercel.
-- Do not change DNS, Cloudflare routes, Worker deployments, or the production branch as part of Vercel preview work.
-- Work on `vercel-development`; review changes before merging.
-- Keep Vercel deployment protection enabled. Preview links may require Vercel authentication.
-- Do not treat a READY deployment as proof that Worker APIs/admin features work.
+### Updating the staging Worker
+
+Use the staging-only Wrangler config:
+
+```sh
+npx wrangler@4 deploy --config wrangler.vercel-test.toml
+```
+
+The config binds only the staging D1 database and the Workers AI binding. It intentionally omits the production Cron trigger and production routes. Preserve the existing staging secret with `keep_vars = true`; do not copy production secrets into Vercel.
+
+## Production boundary
+
+The production application remains the Cloudflare Worker `www`, with production D1, AI, and Cron bindings. Do not change DNS, Cloudflare routes, production Worker settings, or production data as part of Vercel preview work.
+
+Never copy Cloudflare production secrets, D1 credentials, admin credentials, sessions, or production data into Vercel. Do not treat a READY Vercel deployment as proof that Worker APIs/Admin work. Production deployment must remain a separate, reviewed action.
 
 ## Local verification
 
@@ -38,5 +44,3 @@ Run with Node.js 22 or newer:
 ```sh
 npm run verify
 ```
-
-The production Cloudflare security smoke suite is separate and must be run only against the intended Cloudflare environment. It is not part of this static Vercel build.
