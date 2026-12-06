@@ -4,7 +4,11 @@ import { readFile } from "node:fs/promises";
 import { chromium, firefox, webkit } from "playwright";
 import styles from "../styles.js";
 const worker = await readFile(new URL("../worker.js", import.meta.url), "utf8");
-const homepage = await readFile(new URL("../index.html", import.meta.url), "utf8");
+const homepageSource = await readFile(new URL("../index.html", import.meta.url), "utf8");
+const homepage = homepageSource
+  .replace(/<script\b[^>]*src=['"]https:\/\/www\.googletagmanager\.com\/gtag\/js\?id=G-XH92DN378R['"][^>]*><\/script>\s*/i, "")
+  .replace(/<script\b[^>]*>[\s\S]*?G-XH92DN378R[\s\S]*?<\/script>\s*/i, "");
+if (homepage.includes("G-XH92DN378R")) throw new Error("Browser simulation must not send production analytics.");
 const match = name => {
   const found = worker.match(new RegExp("const " + name + " = (\"(?:\\\\.|[^\"\\\\])*\");"));
   if (!found) throw new Error("Missing " + name + " template");
