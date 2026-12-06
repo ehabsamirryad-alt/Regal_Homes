@@ -23,7 +23,7 @@ The staging runtime suite is `tests/staging-smoke.mjs`. It tests public routes a
 
 ### Preview-only test credentials
 
-Vercel has a strong synthetic staging-admin password stored as a sensitive environment variable scoped only to Preview deployments on branch `vercel-development`. It is not a production credential. The optional `RH_STAGING_RUN_MFA_TEST` flag is currently set to `0`; the one-time MFA lifecycle run has completed and the staging database was cleaned afterward. No Cloudflare production secrets or database credentials are stored in Vercel.
+Vercel has a strong synthetic staging-admin password stored as a sensitive environment variable scoped only to Preview deployments on branch `vercel-development`. It is not a production credential. The optional `RH_STAGING_RUN_MFA_TEST` flag is set to `0` for routine builds. The one-time MFA lifecycle run (enrollment, TOTP login, recovery-code login and replay rejection, then MFA disable/cleanup) completed successfully against staging; routine builds therefore do not repeat this state-changing lifecycle test. No Cloudflare production secrets or database credentials are stored in Vercel.
 
 ### Updating the staging Worker
 
