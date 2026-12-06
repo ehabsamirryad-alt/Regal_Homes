@@ -10,8 +10,8 @@ test('REGAL SENTINEL is integrated into the admin navigation and dashboard', () 
   assert.ok(worker.includes('id=\\"sentinelMetrics\\"'));
   assert.ok(worker.includes('id=\\"sentinelInternal\\"'));
   assert.ok(worker.includes('id=\\"sentinelExternal\\"'));
-  assert.match(worker, /function renderSentinel\\(d\\)/);
-  assert.match(worker, /renderSentinel\\(d\\)/);
+  assert.ok(worker.includes('function renderSentinel(d)'));
+  assert.ok(worker.includes('renderSentinel(d)'));
 });
 
 test('Sentinel status is sourced from read-only production schema queries', () => {
