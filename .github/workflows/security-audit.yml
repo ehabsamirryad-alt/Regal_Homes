@@ -11,6 +11,8 @@ on:
       - "styles.js"
       - "index.html"
       - "package.json"
+      - "database/**"
+      - "wrangler.toml"
       - "tests/**"
       - "database/**"
       - ".github/workflows/security-audit.yml"
@@ -26,11 +28,13 @@ on:
       - "styles.js"
       - "index.html"
       - "package.json"
+      - "database/**"
+      - "wrangler.toml"
       - "tests/**"
       - ".github/workflows/security-audit.yml"
   workflow_dispatch:
   schedule:
-    - cron: "17 3 * * 1"
+    - cron: "23 4 * * *"
 permissions:
   contents: read
 concurrency:
@@ -47,9 +51,11 @@ jobs:
         with:
           node-version: "20"
       - name: JavaScript syntax validation
-        run: node --check worker.js && node --check translations.mjs && node --check tests/translations.test.mjs && node --check passwords.js && node --check mfa.js && node --check styles.js && node --check tests/security-static.mjs && node --check tests/password-migration-simulation.mjs && node --check tests/css-browser-simulation.mjs && node --check tests/canonical-host.test.mjs && node --check tests/security-lab-fuzz.mjs && python3 -m py_compile tests/prepare-security-lab-db.py tests/security-lab-sanitizer.test.py && python3 tests/security-lab-sanitizer.test.py
+        run: node --check worker.js && node --check translations.mjs && node --check tests/translations.test.mjs && node --check passwords.js && node --check mfa.js && node --check styles.js && node --check tests/security-static.mjs && node --check tests/password-migration-simulation.mjs && node --check tests/css-browser-simulation.mjs && node --check tests/canonical-host.test.mjs && node --check tests/security-lab-fuzz.mjs && node --check tests/rbac-static.test.mjs && node --check tests/rbac-session-lifecycle.mjs && python3 -m py_compile tests/prepare-security-lab-db.py tests/security-lab-sanitizer.test.py && python3 tests/security-lab-sanitizer.test.py
       - name: Static source guardrails
         run: node tests/security-static.mjs
+      - name: RBAC source guard tests
+        run: node --test tests/rbac-static.test.mjs
       - name: Canonical production hostname regression test
         run: node tests/canonical-host.test.mjs
       - name: Arabic-English listing translation unit tests
@@ -64,8 +70,16 @@ jobs:
         run: npm install --no-save --package-lock=false playwright
       - name: Install Chromium, Firefox, and WebKit
         run: npx playwright install --with-deps chromium firefox webkit
-      - name: Responsive CSS and CSP browser simulation
+      - name: Responsive CSS, CSP and visual browser simulation
         run: node tests/css-browser-simulation.mjs
+      - name: Upload homepage and admin visual audit snapshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: regal-homes-ui-audit-${{ github.run_id }}
+          path: artifacts/ui-audit/*.png
+          if-no-files-found: ignore
+          retention-days: 7
   production-smoke:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     permissions:
