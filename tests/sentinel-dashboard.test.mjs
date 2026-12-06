@@ -22,6 +22,21 @@ test('Sentinel status is sourced from read-only production schema queries', () =
   assert.ok(worker.includes('observability:"enabled"'));
 });
 
+test('Sentinel bridge is admin-session protected, rate-limited and read-only', () => {
+  assert.ok(worker.includes('/api/admin/security/bridge'));
+  assert.ok(worker.includes('x-sentinel-bridge-secret'));
+  assert.ok(worker.includes('rateLimit("sentinel-bridge:"'));
+  assert.ok(worker.includes('Read-only checks only; no CI jobs or deployments are triggered.'));
+  assert.ok(worker.includes('api/health'));
+});
+
+test('Sentinel dashboard renders live bridge results without exposing credentials', () => {
+  assert.ok(worker.includes('api(\'/api/admin/security/bridge\')'));
+  assert.ok(worker.includes('bridgeSummary'));
+  assert.ok(worker.includes('bridge.ok?\'good\''));
+  assert.ok(!worker.includes('SENTINEL_BRIDGE_SECRET</b>'));
+});
+
 test('Sentinel dashboard has responsive desktop and mobile layouts', () => {
   assert.ok(styles.includes('.sentinel-metrics{display:grid'));
   assert.ok(styles.includes('.sentinel-layer-grid{display:grid'));
