@@ -36,7 +36,7 @@ function cookieHeader() {
 }
 async function request(path, { method = "GET", headers = {}, body, authenticated = false } = {}) {
   const merged = { ...headers };
-  if (method !== "GET") Object.assign(merged, sameOrigin);
+  if (method !== "GET" && !Object.keys(merged).some(key => key.toLowerCase() === "origin")) Object.assign(merged, sameOrigin);
   if (authenticated && cookieHeader()) merged.cookie = cookieHeader();
   const response = await fetch(BASE_URL + path, {
     method, headers: merged,
