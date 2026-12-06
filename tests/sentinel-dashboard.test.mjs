@@ -18,8 +18,8 @@ test('Sentinel status is sourced from read-only production schema queries', () =
   assert.match(worker, /system:\\{checkedAt:now,worker:\\{status:\\\"ok\\\"/);
   assert.match(worker, /publishedListings:Number\\(listingState\\?\\.published\\|\\|0\\)/);
   assert.match(worker, /mfaEnabled:Number\\(mfaState\\?\\.enabled\\|\\|0\\)===1/);
-  assert.match(worker, /wafEvents:\\\"not_connected\\\"/);
-  assert.match(worker, /observability:\\\"enabled\\\"/);
+  assert.match(worker, /wafEvents:"not_connected"/);
+  assert.match(worker, /observability:"enabled"/);
 });
 
 test('Sentinel dashboard has responsive desktop and mobile layouts', () => {
