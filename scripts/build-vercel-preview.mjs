@@ -12,13 +12,16 @@ if (typeof css !== "string" || css.length < 1000) {
 const out = new URL("../dist/", import.meta.url);
 await mkdir(new URL("assets/", out), { recursive: true });
 
-const previewHtml = html.replace(
-  /<link rel="stylesheet" href="\/assets\/regal\.css[^"]*"\s*\/>/,
-  '<link rel="stylesheet" href="/assets/regal.css" />'
-);
+let previewHtml = html
+  .replace(/<script\\b[^>]*src=['"]https:\\/\\/www\\.googletagmanager\\.com\\/gtag\\/js\\?id=G-XH92DN378R['"][^>]*><\\/script>\\s*/i, "")
+  .replace(/<script\\b[^>]*>[\\s\\S]*?G-XH92DN378R[\\s\\S]*?<\\/script>\\s*/i, "")
+  .replace(
+    /<link rel="stylesheet" href="\\/assets\\/regal\\.css[^"]*"\\s*\\/>/,
+    '<link rel="stylesheet" href="/assets/regal.css" />'
+  );
 
-if (previewHtml === html) {
-  throw new Error("Could not locate the public stylesheet link in index.html");
+if (previewHtml === html || /G-XH92DN378R|googletagmanager\\.com\\/gtag/.test(previewHtml)) {
+  throw new Error("Preview build must replace the stylesheet link and remove production analytics.");
 }
 
 await writeFile(new URL("index.html", out), previewHtml, "utf8");
