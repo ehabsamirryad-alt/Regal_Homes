@@ -2,7 +2,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:syntax": "node --check worker.js && node --check translations.mjs && node --check passwords.js && node --check mfa.js && node --check styles.js && node --check tests/staging-smoke.mjs && node --check tests/css-chromium-simulation.mjs",
+    "test:syntax": "node --check api/sentinel/health.js && node --check worker.js && node --check translations.mjs && node --check passwords.js && node --check mfa.js && node --check styles.js && node --check tests/staging-smoke.mjs && node --check tests/css-chromium-simulation.mjs",
     "test:static": "node tests/security-static.mjs",
     "test:unit": "node --test tests/*.test.mjs",
     "test:staging": "node tests/staging-smoke.mjs",
