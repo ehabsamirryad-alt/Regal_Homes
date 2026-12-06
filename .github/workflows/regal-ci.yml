@@ -20,20 +20,20 @@ jobs:
   verify:
     name: Syntax, security, unit and browser checks
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: package.json
 
       - name: Install project test dependencies
-        run: npm install --no-audit --no-fund
+        run: npm install --no-audit --no-fund --no-package-lock
 
       - name: Syntax checks
         run: npm run test:syntax
@@ -47,8 +47,8 @@ jobs:
       - name: Chromium browser simulation
         run: npm run test:browser
 
-      - name: Report staging integration requirement
+      - name: Report isolated staging integration status
         if: always()
         run: |
-          echo "Staging integration tests are intentionally not run in CI until isolated staging credentials are provisioned."
-          echo "Production D1 and production admin credentials are never used by this workflow."
+          echo "Staging integration is executed by the Vercel Preview verification build against the dedicated Cloudflare staging Worker."
+          echo "This GitHub job never receives production credentials or production D1 access."
