@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 const worker = await readFile(new URL('../worker.js', import.meta.url), 'utf8');
 const styles = await readFile(new URL('../styles.js', import.meta.url), 'utf8');
+const bridgeApi = await readFile(new URL('../api/sentinel/health.js', import.meta.url), 'utf8');
 
 test('REGAL SENTINEL is integrated into the admin navigation and dashboard', () => {
   assert.ok(worker.includes('data-admin-tab=\\"security\\"'));
@@ -27,7 +28,7 @@ test('Sentinel bridge is admin-session protected, rate-limited and read-only', (
   assert.ok(worker.includes('x-sentinel-bridge-secret'));
   assert.ok(worker.includes('rateLimit("sentinel-bridge:"'));
   assert.ok(worker.includes('Read-only checks only; no CI jobs or deployments are triggered.'));
-  assert.ok(worker.includes('api/health'));
+  assert.ok(worker.includes('api/sentinel/health'));
 });
 
 test('Sentinel dashboard renders live bridge results without exposing credentials', () => {
@@ -35,6 +36,14 @@ test('Sentinel dashboard renders live bridge results without exposing credential
   assert.ok(worker.includes('bridgeSummary'));
   assert.ok(worker.includes('bridge.ok?\'good\''));
   assert.ok(!worker.includes('SENTINEL_BRIDGE_SECRET</b>'));
+});
+
+test('Bridge API requires a constant-time secret check and only performs GET read checks', () => {
+  assert.ok(bridgeApi.includes('timingSafeEqual'));
+  assert.ok(bridgeApi.includes('req.method !== \"GET\"'));
+  assert.ok(bridgeApi.includes('x-sentinel-bridge-secret'));
+  assert.ok(bridgeApi.includes('Promise.all'));
+  assert.ok(!bridgeApi.includes('process.env.SENTINEL_BRIDGE_SECRET +'));
 });
 
 test('Sentinel dashboard has responsive desktop and mobile layouts', () => {
