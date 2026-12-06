@@ -6,7 +6,7 @@ This project uses Vercel only as an isolated preview/build environment. Cloudfla
 
 - Vercel builds only the static public homepage and stylesheet into `dist/`.
 - Every build runs JavaScript syntax checks, static security guardrails, Node.js unit tests, a serverless Chromium desktop/mobile simulation of the homepage and Admin template, and remote smoke tests against the dedicated staging Worker.
-- Vercel preview links remain protected by Vercel authentication. Preview responses also send noindex, nosniff, frame-denial, strict referrer, and restricted permissions headers.
+- Vercel preview links remain protected by Vercel authentication. Preview responses also send noindex, nosniff, frame-denial, strict referrer, and restricted permissions headers. The production GA4 snippet is stripped from the preview output and browser-test fixture so preview traffic cannot pollute production analytics.
 - The static preview is for presentation review; it does not provide the Cloudflare Worker APIs or production Admin data.
 
 ## Isolated Cloudflare Worker/Admin test environment
