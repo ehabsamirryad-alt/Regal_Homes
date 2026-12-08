@@ -62,6 +62,36 @@ Deno.serve(async (req: Request) => {
       return { response: r, body: body ? JSON.parse(body) : null };
     };
     const listingUrl = (id: string) => "/rest/v1/listings?id=eq." + encodeURIComponent(id) + "&select=*";
+    const persistListingPhotos = async (listingId: string, input: unknown): Promise<string[]> => {
+      const values = parsePhotos(input).slice(0, 4), urls: string[] = [];
+      for (const value of values) {
+        if (!value.startsWith("data:")) { urls.push(value); continue; }
+        const match = value.match(/^data:(image\/(?:jpeg|png|webp|avif));base64,([A-Za-z0-9+/=]+)$/);
+        if (!match) throw new Error("invalid_legacy_image_data_url");
+        const mime = match[1], binary = atob(match[2]), bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        if (!bytes.length || bytes.length > 8388608) throw new Error("legacy_image_size_limit");
+        const ext = ({ "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp", "image/avif":"avif" } as Record<string,string>)[mime];
+        const path = listingId + "/" + crypto.randomUUID() + "." + ext;
+        const uploaded = await fetch(base + "/storage/v1/object/property-images/" + path.split("/").map(encodeURIComponent).join("/"), {
+          method: "POST", headers: { apikey: key, authorization: "Bearer " + key, "content-type": mime, "x-upsert": "false" }, body: bytes, signal: AbortSignal.timeout(20000)
+        });
+        if (!uploaded.ok) throw new Error("legacy_image_storage_upload_failed_" + uploaded.status);
+        const asset = { listing_id: listingId, object_path: path, content_type: mime, byte_size: bytes.length, alt_text: "", sort_order: urls.length };
+        await rest("/rest/v1/listing_assets", { method: "POST", headers: { "content-type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify(asset) });
+        urls.push(base + "/storage/v1/object/public/property-images/" + path.split("/").map(encodeURIComponent).join("/"));
+      }
+      const existing = await rest("/rest/v1/listing_assets?listing_id=eq." + encodeURIComponent(listingId) + "&select=asset_id,object_path");
+      for (const asset of existing.body || []) {
+        const publicUrl = base + "/storage/v1/object/public/property-images/" + String(asset.object_path).split("/").map(encodeURIComponent).join("/");
+        if (!urls.includes(publicUrl)) {
+          const removed = await fetch(base + "/storage/v1/object/property-images/" + String(asset.object_path).split("/").map(encodeURIComponent).join("/"), { method: "DELETE", headers, signal: AbortSignal.timeout(10000) });
+          if (!removed.ok && removed.status !== 404) throw new Error("obsolete_image_delete_failed_" + removed.status);
+          await rest("/rest/v1/listing_assets?asset_id=eq." + encodeURIComponent(asset.asset_id), { method: "DELETE" });
+        }
+      }
+      return urls.slice(0, 4);
+    };
 
     if (req.method === "GET" && action === "list") {
       const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit")) || 25));
@@ -116,7 +146,14 @@ Deno.serve(async (req: Request) => {
         const clean = cleanListing(v);
         return { id: String(v.id), ...clean, created_at: String(v.created_at || new Date().toISOString()), updated_at: String(v.updated_at || clean.updated_at) };
       });
-      if (normalized.length) await rest("/rest/v1/listings?on_conflict=id", { method: "POST", headers: { "content-type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(normalized) });
+      if (normalized.length) {
+        const withoutPhotos = normalized.map((v: any) => ({ ...v, photos: "[]" }));
+        await rest("/rest/v1/listings?on_conflict=id", { method: "POST", headers: { "content-type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(withoutPhotos) });
+        for (const v of normalized) {
+          const photoUrls = await persistListingPhotos(String(v.id), v.photos);
+          await rest(listingUrl(String(v.id)), { method: "PATCH", headers: { "content-type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify({ photos: JSON.stringify(photoUrls) }) });
+        }
+      }
       if (translations.length) {
         const cleanTranslations = translations.map((t: any) => {
           if (!t.listing_id || !["ar","en"].includes(t.target_lang) || !/^[0-9a-f]{64}$/i.test(String(t.source_hash || ""))) throw new Error("invalid_translation");
@@ -147,8 +184,11 @@ Deno.serve(async (req: Request) => {
 
     if (req.method === "POST" && action === "create") {
       const v = cleanListing(payload), id = crypto.randomUUID(), now = new Date().toISOString();
-      const { body } = await rest("/rest/v1/listings", { method: "POST", headers: { "content-type": "application/json", Prefer: "return=representation" }, body: JSON.stringify({ id, ...v, created_at: now }) });
-      return json({ ok: true, item: body?.[0] || { id, ...v, created_at: now } }, 201);
+      const inputPhotos = v.photos;
+      const { body } = await rest("/rest/v1/listings", { method: "POST", headers: { "content-type": "application/json", Prefer: "return=representation" }, body: JSON.stringify({ id, ...v, photos: "[]", created_at: now }) });
+      const photoUrls = await persistListingPhotos(id, inputPhotos);
+      await rest(listingUrl(id), { method: "PATCH", headers: { "content-type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify({ photos: JSON.stringify(photoUrls) }) });
+      return json({ ok: true, item: { ...(body?.[0] || { id, ...v, created_at: now }), photos: JSON.stringify(photoUrls) } }, 201);
     }
     if ((req.method === "PATCH" || req.method === "POST") && (action === "update" || action === "save")) {
       const id = String(payload.id || url.searchParams.get("id") || "");
@@ -156,6 +196,8 @@ Deno.serve(async (req: Request) => {
       const current = await rest(listingUrl(id));
       if (!current.body?.length) return json({ ok: false, error: "not_found" }, 404);
       const v = cleanListing({ ...current.body[0], ...payload });
+      const photoUrls = await persistListingPhotos(id, v.photos);
+      v.photos = JSON.stringify(photoUrls);
       const { body } = await rest(listingUrl(id), { method: "PATCH", headers: { "content-type": "application/json", Prefer: "return=representation" }, body: JSON.stringify(v) });
       if (!body?.length) return json({ ok: false, error: "not_found" }, 404);
       return json({ ok: true, item: body[0] });
