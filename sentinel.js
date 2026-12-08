@@ -189,7 +189,7 @@ export async function runSentinelDailyReport(env, runType = 'daily', probeOrigin
   const first = async (sql, params = []) => { let q = env.DB.prepare(sql); if (params.length) q = q.bind(...params); return await q.first(); };
   if (!env.DB) throw new Error('D1 binding unavailable');
   if (runType === 'daily') { const prior = await first("SELECT id FROM sentinel_daily_reports WHERE report_date=? AND run_type='daily' LIMIT 1", [reportDate]); if (prior) return { ok: true, skipped: true, reason: 'daily_report_already_exists', id: prior.id, report_date: reportDate }; }
-  const token = (env.REGAL_STAGING_D1_READ||env.CLOUDFLARE_AUDIT_TOKEN), account = env.SENTINEL_ACCOUNT_ID || '42eb84cda28788392a3b38a684fd16cb', worker = env.SENTINEL_WORKER_NAME || 'www', dbId = env.SENTINEL_DATABASE_ID || '5822c8df-b109-411d-9832-e8ddfaab24cf';
+  const token = (env["REGAL-STAGING-D1-READ"]||env.CLOUDFLARE_AUDIT_TOKEN), account = env.SENTINEL_ACCOUNT_ID || '42eb84cda28788392a3b38a684fd16cb', worker = env.SENTINEL_WORKER_NAME || 'www', dbId = env.SENTINEL_DATABASE_ID || '5822c8df-b109-411d-9832-e8ddfaab24cf';
   const cfRead = async path => {
     if (!token) throw Object.assign(new Error('audit_token_missing'), { status: 0 });
     const response = await fetch('https://api.cloudflare.com/client/v4' + path, { method: 'GET', headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
