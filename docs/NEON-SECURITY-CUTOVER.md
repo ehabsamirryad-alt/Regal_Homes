@@ -27,21 +27,33 @@ The Neon database also retains its initial generic bootstrap tables. The two nam
 
 The production-shaped tables now exist under `security.*`.
 
-## Data ownership
+## Data ownership — approved architecture
 
-### Move to Neon
-- Admin auth state: password hash, login attempts, MFA config/enrollments/challenges/recovery-code hashes, sessions, trusted devices, admin settings.
-- Security controls: API/login rate limits, firewall blocks, Zone WAF config/rules/events/rate limits.
-- Security intelligence: WAF sources/indicators, CVE assessments, sync state/runs, learning feedback, rule candidates/revisions, site asset inventory.
-- Sentinel: security events, AI reports, daily reports, backup status, learning events, recommendations, retention archive, admin change log.
-- Security job/sync manifests and audit metadata.
+### Cloudflare Worker and edge (remain in Cloudflare)
+- The Worker remains the public website/request-ingress runtime.
+- Cloudflare-managed Edge WAF, DDoS protection, firewall/ruleset execution, and request filtering remain enabled and enforced at Cloudflare's edge. Neon does not replace or execute Cloudflare's native edge products.
+- The Worker continues to call Cloudflare-native security services for edge enforcement.
+
+### Admin authentication (remain in existing Cloudflare D1; behavior must not change)
+- Admin password/auth configuration, login attempts, MFA configuration/enrollment/challenges/recovery codes, sessions, trusted devices, session revocation, and any rate-limit state directly coupled to the login/authentication flow remain in the existing production D1.
+- Do not export, copy, dual-write, or route these authentication records/queries to Neon.
+- Preserve the current login, MFA/TOTP, recovery, trusted-device, and session code paths and stored records. Any similarly named auth tables already present in Neon are schema-only inactive mirrors; they must remain unused and empty. Do not grant runtime code an auth-data path to Neon.
+- Authentication-specific rate limiting stays with the authentication flow in D1. Only application-WAF rate-limit policy/state belongs in Neon.
+
+### Move to Neon — application WAF control plane and data
+- Zone/application WAF configuration, rules, WAF events, and WAF-specific rate limits.
+- WAF intelligence sources, indicators, CVE assessments, sync state/runs, and update runs.
+- WAF learning feedback, candidate rules, rule revisions, and site asset inventory.
+- Sentinel security/WAF reports, WAF learning and recommendation records, WAF-specific firewall/block intelligence, security-event analytics, and security audit/retention records that are not part of admin authentication.
+- Migration manifests/batches and operational audit metadata for the WAF migration.
+- Neon is the source of truth for application-WAF policy/configuration and its intelligence, event history, learning, and reporting. The Worker reads/writes these through the approved PostgreSQL transport after staging validation.
 
 ### Keep in Supabase
 - Listings, listing translations, listing media/assets, and property CRUD.
-- Translation memory should be reviewed as a content feature before moving; it is not included in the security schema migration.
+- Supabase remains separate from the security control plane.
 
-### Keep at Cloudflare edge
-- Cloudflare-managed WAF, DDoS protection, firewall/ruleset enforcement, and request ingress. These are Cloudflare edge products, not database rows and cannot be moved to Neon.
+### Boundary rule
+A table is not moved merely because its name contains “security”, “rate limit”, or “firewall”. Ownership is determined by runtime responsibility: admin-login/authentication state stays in D1; application-WAF state and telemetry moves to Neon; Cloudflare-native edge enforcement stays at Cloudflare.
 
 ## Verified Neon state
 
