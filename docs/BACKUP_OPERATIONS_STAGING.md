@@ -77,7 +77,7 @@ The 02:15 UTC schedule intentionally starts after Cloudflare's D1 free-tier dail
 
 ## 5. Restore drill — blocked, not passed
 
-The account returned D1 error `7500`: the free-tier daily row-read allowance was exhausted. Cloudflare documents that D1 queries fail until the daily reset at midnight UTC. No paid plan upgrade was made.
+A D1 operation returned numeric error `7500`. This code is a generic D1 error and is not proof that the daily row-read limit was exhausted. Cloudflare's current debugging guide says the full error text is required to distinguish a platform failure from a SQLite error. The full original error text/Ray ID was not retained in the runbook, so the cause remains unconfirmed. No paid plan upgrade was made.
 
 The dedicated restore database was confirmed empty before the daily read limit was exhausted. A later database metadata read confirmed `num_tables=0` and `file_size=12,288` bytes for the restore target; this metadata call does not enumerate user rows. No import has been run.
 
@@ -123,7 +123,7 @@ Required restore acceptance checks:
 
 ## 7. Operational constraints and handoff
 
-- The Cloudflare D1 free-tier daily row-read limit was exhausted during this work. It resets at 00:00 UTC; do not waste additional reads before then.
+- A D1 numeric error `7500` occurred; this is not, by itself, a daily quota error. The full error text is required for diagnosis. Free-tier daily row-read/write limits are a separate condition and reset at 00:00 UTC.
 - Vercel's Hobby plan is restricted to personal/non-commercial use. Treat the Vercel runner as a temporary isolated staging tool only; do not rely on Hobby for commercial production operation. Prefer moving the runner into Cloudflare Workers before commercial production integration.
 - No Vercel paid add-on, Vercel plan upgrade, Cloudflare paid plan upgrade, or Production migration was performed.
 - This runbook describes only the backup/restore/scheduler work. It does not certify the main REGAL HOMES Worker, admin MFA/RBAC, Sentinel dashboard, WAF, or public viewer as production-ready.
@@ -136,10 +136,10 @@ D1 Insights (analytics API, not a D1 SQL scan) was used to attribute usage for 2
 - Production `regal-homes-listings`: 732,508,997 reported rows read.
 - The top query was `UPDATE waf_intel_indicators SET severity=COALESCE(?,severity),confidence=95,updated_at=? WHERE indicator_type='cve' AND indicator_value=?`.
 - That query ran 35,679 times and accounted for 705,766,895 rows read, 35,907 rows written, and about 135.5 seconds of SQL execution time.
-- This is consistent with a repeated large/full scan on the filtered columns and is a critical candidate cause of D1 daily read-limit exhaustion.
+- This is consistent with repeated large/full scans on the filtered columns and is a significant read-amplification issue. It could consume a Free-tier allowance if the account is on Workers Free, but the analytics figure alone does not prove plan tier or explain the separate `7500` error.
 - Staging D1 usage in the same window was only 1,371 rows read. The restore target showed two rows read by its one catalog check.
-- D1 Insights AI is disabled (`ai_enabled=false`).
-- The free-tier read/write limit is account-wide; repeated Production scans can prevent Staging backup and restore operations even when Staging itself uses very few rows.
+- D1 Insights AI is disabled (`ai_enabled=false`). A later sample from 2026-12-08 22:00 UTC to the inspection time showed only 249 Production rows read across 77 queries; the high-read UPDATE was not among the recent top queries. This suggests the earlier burst may have subsided, but it does not guarantee the next backup window.
+- On Workers Free, the daily read/write limits are account-wide; repeated Production scans could prevent Staging backup and restore operations even when Staging itself uses very few rows. The account's plan tier was not verified here.
 - A candidate index on `waf_intel_indicators(indicator_type, indicator_value)` is documented separately in `docs/D1_READ_BUDGET_REMEDIATION.md`. It has **not** been applied. The deployed Worker source, existing index inventory, and query plan must be reviewed first.
 - No Production SQL, index, Worker code, schedule, or data was modified during this investigation.
 
