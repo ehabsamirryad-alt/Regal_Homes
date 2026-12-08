@@ -51,7 +51,7 @@ The production-shaped tables now exist under `security.*`.
 - PostgreSQL 17
 - App role: `regal_security_app`, restricted to read/write within the `security` schema; it is not a superuser and cannot create objects in the schema.
 - Verified table access as the app role, including SELECT/INSERT/UPDATE/DELETE on the initial security tables.
-- The exact production-shaped mirror tables and indexes were added and verified through Neon catalog queries. The final Neon catalog check reported 45 tables in the `security` schema and 79 indexes. The scoped app role was verified to have SELECT/INSERT/UPDATE/DELETE on all 45 tables, no superuser privilege, and no CREATE privilege on the `public` schema.
+- The exact production-shaped mirror tables and indexes were added and verified through Neon catalog queries. The final Neon catalog check reported 45 tables in the `security` schema, 82 indexes, and 93 constraints. The scoped app role was verified to have SELECT/INSERT/UPDATE/DELETE on all 45 tables, no superuser privilege, and no CREATE privilege on the `public` schema.
 
 ## Cutover gates — all required before any production switch
 
