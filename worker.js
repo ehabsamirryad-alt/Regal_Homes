@@ -2,6 +2,7 @@ import { createPasswordHash, verifyPasswordHash } from "./passwords.js";
 import { routeSecurityDatabase } from "./neon-security-db.js";
 import { inspectZoneWaf } from "./zone-waf.js";
 import { runWafSyntheticTests } from "./waf-learning.js";
+import { ZONE_WAF_CLIENT_JS } from "./zone-waf-client.js";
 import { createTotpSecret, totpUri, verifyTotp, encryptTotpSecret, decryptTotpSecret, createRecoveryCodes, hashRecoveryCode } from "./mfa.js";
 import { runSentinelDailyReport } from "./sentinel.js";
 import siteStyles from "./styles.js";
