@@ -85,6 +85,7 @@ export async function runWafSyntheticTests(env){
   perRule.push({candidate_id:row.candidate_id,category:row.rule_category,...test});
  }
  const passed=results.filter(x=>x.passed).length,failed=results.length-passed;
- await env.DB.prepare("INSERT INTO security_events(event_type,severity,ip,user_agent,route,detail,created_at) VALUES(?,?,?,?,?,?,?)").bind("waf_rule_synthetic_test",failed?"medium":"info","system","REGAL-SENTINEL-TEST","/api/admin/zone-waf/intelligence",JSON.stringify({engine:"REGAL-SENTINEL-SYNTHETIC-v2",cases:results.length,passed,failed,per_rule:perRule.map(x=>({category:x.category,false_positive_percent:x.false_positive_percent,result:x.result}))}).slice(0,3000),Date.now()).run();
+ const createdAt=Date.now(),summary={engine:"REGAL-SENTINEL-SYNTHETIC-v2",cases:results.length,passed,failed,per_rule:perRule.map(x=>({category:x.category,false_positive_percent:x.false_positive_percent,result:x.result}))};
+ await env.DB.prepare("INSERT INTO sentinel_learning_events(id,report_id,fingerprint,kind,subject,severity,status,detail_json,created_at) VALUES(?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),"waf-synthetic","waf-synthetic:"+createdAt,"waf_synthetic_test","Synthetic WAF verification",failed?"medium":"info",failed?"REVIEW_REQUIRED":"PASS",JSON.stringify(summary).slice(0,3000),createdAt).run();
  return {ok:failed===0,synthetic:true,engine:"REGAL-SENTINEL-SYNTHETIC-v2",cases:results.length,passed,failed,false_positives:results.filter(x=>x.expected===null&&x.actual!==null).length,false_negatives:results.filter(x=>x.expected!==null&&x.actual===null).length,results,per_rule:perRule,auto_approved:0,auto_deployed:0,warning:"Synthetic in-process tests only; no live visitor traffic or production blocking was performed."};
 }
