@@ -54,6 +54,8 @@ Environment corrections applied:
 
 The latest Staging deployment was redeployed after the secret rotation and reached `READY`. The runner's unauthenticated `/run` and `/inspect` routes previously returned HTTP 401 before the rotation. A fresh end-to-end authenticated invocation has not yet been observed.
 
+A current runtime-log query for the last 50 minutes returned one informational request against an earlier deployment, not a backup-run confirmation. Vercel Hobby does not retain runtime logs for a 24-hour window; use the persisted Cloudflare scheduler logs as the primary scheduled-run evidence.
+
 ## 4. Cloudflare scheduled runner
 
 A separate Worker was created solely to schedule the Vercel Staging runner:
@@ -71,17 +73,20 @@ A separate Worker was created solely to schedule the Vercel Staging runner:
 - `workers.dev` public subdomain remains disabled; the scheduled handler does not require a public HTTP endpoint.
 - The first scheduled execution and its success/failure log are still pending. Do not describe the schedule as operationally proven until that first run is inspected.
 
-The 02:15 UTC schedule intentionally starts after Cloudflare's D1 free-tier daily limit reset at 00:00 UTC, leaving a buffer before the backup attempt.
+The 02:15 UTC schedule intentionally starts after Cloudflare's D1 free-tier daily limit reset at 00:00 UTC, leaving a buffer before the backup attempt. This buffer alone does not guarantee success if Production consumes the account-wide allowance again.
 
 ## 5. Restore drill — blocked, not passed
 
 The account returned D1 error `7500`: the free-tier daily row-read allowance was exhausted. Cloudflare documents that D1 queries fail until the daily reset at midnight UTC. No paid plan upgrade was made.
 
-The dedicated restore database was confirmed empty before the daily read limit was exhausted. However, the final pre-import validation and restore have not been run. Do not import until:
-1. The D1 quota has reset.
-2. The target database is rechecked and confirmed empty.
-3. The encrypted object is fetched and its authenticated decryption/hash are reverified.
-4. The import and post-restore checks can complete without targeting Production.
+The dedicated restore database was confirmed empty before the daily read limit was exhausted. A later database metadata read confirmed `num_tables=0` and `file_size=12,288` bytes for the restore target; this metadata call does not enumerate user rows. No import has been run.
+
+Before import:
+1. Wait for the daily quota reset.
+2. Recheck the restore target is empty using the least expensive catalog query possible.
+3. Reverify the encrypted object, authenticated decryption, and SHA-256.
+4. Import only to the dedicated restore target.
+5. Run the required post-restore checks and record evidence.
 
 Required restore acceptance checks:
 - schema/table inventory comparison
@@ -123,3 +128,19 @@ Required restore acceptance checks:
 - No Vercel paid add-on, Vercel plan upgrade, Cloudflare paid plan upgrade, or Production migration was performed.
 - This runbook describes only the backup/restore/scheduler work. It does not certify the main REGAL HOMES Worker, admin MFA/RBAC, Sentinel dashboard, WAF, or public viewer as production-ready.
 - Do not merge this staging work into the main production branch until restore and scheduled-run acceptance checks pass and a separate integration review approves the exact D1/Worker bindings.
+
+## 8. D1 read-budget incident found during this continuation
+
+D1 Insights (analytics API, not a D1 SQL scan) was used to attribute usage for 2026-12-08 00:00 UTC through 2026-12-09 00:00 UTC:
+
+- Production `regal-homes-listings`: 732,508,997 reported rows read.
+- The top query was `UPDATE waf_intel_indicators SET severity=COALESCE(?,severity),confidence=95,updated_at=? WHERE indicator_type='cve' AND indicator_value=?`.
+- That query ran 35,679 times and accounted for 705,766,895 rows read, 35,907 rows written, and about 135.5 seconds of SQL execution time.
+- This is consistent with a repeated large/full scan on the filtered columns and is a critical candidate cause of D1 daily read-limit exhaustion.
+- Staging D1 usage in the same window was only 1,371 rows read. The restore target showed two rows read by its one catalog check.
+- D1 Insights AI is disabled (`ai_enabled=false`).
+- The free-tier read/write limit is account-wide; repeated Production scans can prevent Staging backup and restore operations even when Staging itself uses very few rows.
+- A candidate index on `waf_intel_indicators(indicator_type, indicator_value)` is documented separately in `docs/D1_READ_BUDGET_REMEDIATION.md`. It has **not** been applied. The deployed Worker source, existing index inventory, and query plan must be reviewed first.
+- No Production SQL, index, Worker code, schedule, or data was modified during this investigation.
+
+See [D1_READ_BUDGET_REMEDIATION.md](D1_READ_BUDGET_REMEDIATION.md) for the incident evidence and staging-safe remediation plan.
