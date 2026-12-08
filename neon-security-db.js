@@ -71,7 +71,7 @@ function clientFor(binding) {
     throw new Error("security_db_binding_unavailable");
   if(!cachedClient||cachedConnectionString!==connectionString){
     if(cachedClient)cachedClient.end({timeout:0}).catch(()=>{});
-    cachedClient=postgres(connectionString,{max:5,idle_timeout:20,connect_timeout:10,prepare:false});
+    cachedClient=postgres(connectionString,{max:5,idle_timeout:20,connect_timeout:10});
     cachedConnectionString=connectionString;
   }
   return cachedClient;
