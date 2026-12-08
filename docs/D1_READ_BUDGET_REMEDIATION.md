@@ -21,15 +21,9 @@ A later D1 Insights sample covering 2026-12-08 22:00 UTC to the time of inspecti
 
 Other Production queries in the full-day window also scan WAF intelligence and CVE assessment tables, but none approaches the volume of the update above.
 
-## Important correction: D1 error 7500 is not proof of quota exhaustion
+## Confirmed cause of the current D1 failure
 
-An earlier runbook version incorrectly treated the numeric D1 error code `7500` as proof that the daily row-read limit had been reached. Cloudflare's current D1 debugging documentation defines 7500 as a generic D1 error that can indicate a platform failure or SQLite error. The full error message is needed to identify the cause.
-
-The daily Free-tier read/write limit is a separate error message. Therefore:
-- The earlier `7500` response must be investigated from its complete error text and Ray ID/log context if available.
-- Do not assume waiting until midnight will resolve a 7500 error.
-- For a transient 7500 platform error, follow Cloudflare's guidance: check service status and retry with backoff only when the operation is safe and idempotent.
-- A true daily quota error should explicitly state that the account exceeded the Free-tier daily row-read or row-write limit.
+On 2026-12-09, a Production D1 query returned numeric code `7500` with the complete message: **“Your account has exceeded D1's free tier daily row read limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue.”** This specific failure is therefore confirmed as the Free-tier daily row-read quota being exhausted; the code number alone is not sufficient, but the full message is decisive. The first diagnostic query returned one row, and the next four diagnostic SQL requests failed with the same quota message. No further SQL retries were made.
 
 ## Account-wide quota implications
 
@@ -41,24 +35,39 @@ The daily Free-tier read/write limit is a separate error message. Therefore:
 - D1 Insights/Analytics endpoints were used for this investigation; no additional SQL query was sent to Production.
 - D1 Insights AI is disabled (`ai_enabled=false`).
 
-## Staging-safe remediation candidate
+## Root cause and mitigation status
 
-Candidate migration, **not applied**:
+The live Production Worker is `www`, with its D1 binding pointed at `regal-homes-listings`. Its deployed version history shows:
+- Version 299, deployed 2026-12-08 19:01 UTC: hotfix changed the high-read CVE indicator UPDATE from the non-key predicate `indicator_type='cve' AND indicator_value=?` to exact `indicator_id=?` lookups.
+- Version 300, deployed 19:02 UTC: one-time WAF audit/report work was gated by explicit database flags rather than being eligible to run as routine five-minute work.
+- Version 301, deployed 19:04 UTC: daily WAF intelligence sync was scheduled for 00:15 UTC.
 
-```sql
-CREATE INDEX IF NOT EXISTS idx_waf_intel_indicators_type_value
-ON waf_intel_indicators(indicator_type, indicator_value);
-```
+The currently deployed `waf-audit.js` confirms the indicator updates now use `WHERE indicator_id=?`. D1 Insights for 2026-12-08 19:05–24:00 did not list the old `indicator_type/indicator_value` UPDATE among the top queries. This is encouraging but is not a full controlled re-run of the NVD sync, so it is not a complete performance acceptance test.
 
-Why this candidate: it matches the equality predicate used by the high-volume UPDATE. Before applying it anywhere, verify whether an equivalent index already exists and inspect the query plan using a representative isolated database that contains the same schema and realistic data volume. Compare rows_read before and after. Do not create a duplicate or run this against Production without a separately reviewed migration and explicit approval.
+Additional code-level inefficiencies remain to be addressed in an isolated candidate before re-enabling the job:
+1. `buildCveAssessmentStatements` still emits two indicator UPDATE statements per CVE; the NVD indicator update duplicates the NVD upsert already performed by `runWafIntelReferenceSync`. Remove the redundant update and make the CISA indicator update conditional on a real change.
+2. Add a no-op guard to the CVE assessment `ON CONFLICT DO UPDATE` so identical assessment data does not rewrite rows every run.
+3. Change `markCisaKevIds` from resetting every CVE assessment row to resetting only rows currently marked `cisa_kev=1`, then mark the current feed IDs.
+4. Verify primary-key/index definitions and `EXPLAIN QUERY PLAN` on an isolated database before any production SQL change. The composite `(indicator_type, indicator_value)` index is not automatically required now that the hot query uses the `indicator_id` key; do not create it blindly.
+5. After isolated tests, measure `rows_read`, `rows_written`, and execution count for a controlled sync. Do not re-enable automatic sync until acceptance thresholds are met.
 
-Further follow-up:
-1. Inspect the deployed Worker source that issues this UPDATE and identify why it executed 35,679 times in the measurement window.
-2. Add deduplication/batching so the same CVE value is not repeatedly updated when no state change is needed.
-3. Confirm the composite index and query plan in a dedicated isolated copy.
-4. Measure rows_read per execution and daily total after the fix.
-5. Preserve the full error text and Ray ID for the earlier 7500 failure; determine whether it was platform-side, SQLite, or another D1 failure.
-6. Only then prepare a separate Production migration and deployment plan.
+## Temporary Production pause applied 2026-12-09
+
+- `zone_waf_config` was read from Production and reported `enabled=0`, `mode='monitor'`. The global application WAF was already disabled in the admin configuration.
+- The Production Worker `www` previously had two Cron triggers: `15 0 * * *` and `*/5 * * * *`.
+- Both Cron triggers were removed through the Worker Schedules API. A readback confirmed `schedules: []`.
+- This pauses scheduled WAF intelligence sync, five-minute WAF audit/report flag processing, and the Sentinel firewall maintenance/automatic block job. No more scheduled WAF/CVE work will run from `www` until a reviewed schedule is restored.
+- Admin login, MFA, session validation, CSRF protections, request rate limiting, and normal site request handling were deliberately left intact. Do not disable these baseline controls as part of the WAF pause.
+- No Production D1 data, schema, index, or listing records were changed. The only Production change in this pause was removal of the two Cron triggers.
+
+## Safe re-enable gate
+
+Keep the Production Cron schedule empty and global WAF disabled until:
+1. The isolated code candidate passes unit/integration tests for indicator updates, CVE assessment no-op behavior, and CISA flag reconciliation.
+2. The isolated database proves the exact-key lookup plan and low rows-read/rows-written per processed CVE.
+3. A controlled sync passes without quota exhaustion and without repeated no-op writes.
+4. The admin page clearly reports the paused state and a rollback schedule is documented.
+5. The owner explicitly approves re-enabling the Production WAF/automation.
 
 ## Backup/restore protection
 
@@ -66,8 +75,8 @@ Further follow-up:
 - Use D1 Insights/Analytics for usage attribution without issuing table scans.
 - The restore target remains `regal-restore-drill-empty-20261209b` (`a7b29750-4ccf-44e5-854d-c2a16b5d0ac8`), with metadata reporting `num_tables=0`.
 - Before import, recheck that target is empty, reverify the encrypted object, and import only to that target.
-- The scheduled backup is set for 02:15 UTC. The first run has not yet been observed. The schedule follows the daily reset but cannot guarantee success if the account reaches a real row-read limit or D1 has a platform-side failure.
+- The separate Staging backup scheduler is set for 02:15 UTC. The first run has not yet been observed. This schedule is separate from the Production `www` Worker, whose Cron triggers are currently removed.
 
 ## Current Production safety boundary
 
-No Production SQL, index, Worker code, schedule, or data was modified during this investigation. The index above is a proposed migration only. Do not merge this document or a future migration as a substitute for the required review.
+No Production SQL, index, Worker code, or listing data was modified. The Production `www` Worker Cron triggers were intentionally removed as a temporary safety pause; this is the only Production change described here. No schema migration or index change was applied.
