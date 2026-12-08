@@ -56,3 +56,14 @@ test("Postgres.js keeps prepared statements enabled for Hyperdrive transaction p
   assert.match(source,/postgres\(connectionString,\{max:5,idle_timeout:20,connect_timeout:10\}\)/);
   assert.doesNotMatch(source,/prepare\s*:\s*false/);
 });
+
+test("Neon allowlisted tables are schema-qualified for the app role",()=>{
+  const calls=[];
+  const d1={prepare(query){calls.push(query);return {query,bind(){return this}}},batch(){return Promise.resolve([])},exec(){return Promise.resolve({})}};
+  const routed=routeSecurityDatabase({DB:d1,SECURITY_DB:{connectionString:"postgres://unit-test-only"}});
+  const statement=routed.DB.prepare("SELECT * FROM zone_waf_rules WHERE enabled=?").bind(1);
+  assert.equal(statement.snapshot().query,"SELECT * FROM security.zone_waf_rules WHERE enabled=$1");
+  assert.equal(calls.length,0);
+  routed.DB.prepare("SELECT * FROM admin_sessions WHERE token_hash=?");
+  assert.equal(calls.length,1);
+});
