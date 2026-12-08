@@ -106,6 +106,44 @@ Deno.serve(async (req: Request) => {
     }
 
     const payload = req.method === "GET" ? {} : await req.json().catch(() => ({}));
+    if (req.method === "POST" && action === "import_batch") {
+      const listings = Array.isArray(payload.listings) ? payload.listings : [];
+      const translations = Array.isArray(payload.translations) ? payload.translations : [];
+      if (listings.length > 100 || translations.length > 500) return json({ ok: false, error: "batch_limit_exceeded" }, 413);
+      const normalized = listings.map((v: any) => {
+        if (!v?.id) throw new Error("listing_id_required");
+        const clean = cleanListing(v);
+        return { id: String(v.id), ...clean, created_at: String(v.created_at || new Date().toISOString()), updated_at: String(v.updated_at || clean.updated_at) };
+      });
+      if (normalized.length) await rest("/rest/v1/listings?on_conflict=id", { method: "POST", headers: { "content-type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(normalized) });
+      if (translations.length) {
+        const cleanTranslations = translations.map((t: any) => {
+          if (!t.listing_id || !["ar","en"].includes(t.target_lang) || !/^[0-9a-f]{64}$/i.test(String(t.source_hash || ""))) throw new Error("invalid_translation");
+          return { listing_id: String(t.listing_id), target_lang: t.target_lang, source_hash: t.source_hash, title: t.title ?? null, description: t.description ?? null, location: t.location ?? null, address: t.address ?? null, deal_type: t.deal_type ?? null, property_type: t.property_type ?? null, price_period: t.price_period ?? null, updated_at: String(t.updated_at || new Date().toISOString()) };
+        });
+        await rest("/rest/v1/listing_translations?on_conflict=listing_id,target_lang,source_hash", { method: "POST", headers: { "content-type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(cleanTranslations) });
+      }
+      return json({ ok: true, listings: normalized.length, translations: translations.length });
+    }
+
+    if (req.method === "POST" && action === "delete_asset") {
+      const assetId = String(payload.asset_id || "");
+      if (!assetId) return json({ ok: false, error: "asset_id_required" }, 400);
+      const assetRows = await rest("/rest/v1/listing_assets?asset_id=eq." + encodeURIComponent(assetId) + "&select=listing_id,object_path");
+      const asset = assetRows.body?.[0];
+      if (!asset) return json({ ok: false, error: "asset_not_found" }, 404);
+      const storageDelete = await fetch(base + "/storage/v1/object/property-images/" + String(asset.object_path).split("/").map(encodeURIComponent).join("/"), { method: "DELETE", headers, signal: AbortSignal.timeout(10000) });
+      if (!storageDelete.ok && storageDelete.status !== 404) throw new Error("storage_delete_failed_" + storageDelete.status);
+      await rest("/rest/v1/listing_assets?asset_id=eq." + encodeURIComponent(assetId), { method: "DELETE" });
+      const listingRows = await rest(listingUrl(String(asset.listing_id)));
+      if (listingRows.body?.[0]) {
+        const publicUrl = base + "/storage/v1/object/public/property-images/" + String(asset.object_path).split("/").map(encodeURIComponent).join("/");
+        const photos = parsePhotos(listingRows.body[0].photos).filter(x => x !== publicUrl);
+        await rest(listingUrl(String(asset.listing_id)), { method: "PATCH", headers: { "content-type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify({ photos: JSON.stringify(photos), updated_at: new Date().toISOString() }) });
+      }
+      return json({ ok: true });
+    }
+
     if (req.method === "POST" && action === "create") {
       const v = cleanListing(payload), id = crypto.randomUUID(), now = new Date().toISOString();
       const { body } = await rest("/rest/v1/listings", { method: "POST", headers: { "content-type": "application/json", Prefer: "return=representation" }, body: JSON.stringify({ id, ...v, created_at: now }) });
