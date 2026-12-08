@@ -127,3 +127,12 @@ No production Worker, production D1, admin credentials, MFA enrollment/configura
 - Synced the exact deployed version-6 source into `supabase/functions/regal-listing-admin/index.ts` in this repair branch and added contract regression tests in `tests/supabase-functions.test.mjs`.
 - `regal-d1-sync` remains active version 2. Supabase database health was rechecked: 0 listings, 0 translations, 0 assets; failover remains `not_started`; no import/migration was run.
 - Supabase function logs show zero invocations in the checked last-24-hour window. Therefore deployment/source validation is complete, but Worker-to-Edge-Function HTTP E2E is still pending; it must be run after the reconciled Worker is safely deployed to isolated Staging and its secret-authenticated request path is available.
+
+
+## Verification after fixes (2026-12-08)
+
+- Vercel Preview for commit `e5ab25ebc189fba0e14a543efc0495f06dab6e69` is `READY`: syntax checks passed; static checks 65/65; unit tests 39/39 (0 failed, 0 skipped); Chromium simulations passed at 1440×900 desktop and 390×844 mobile with no horizontal overflow or inline CSS. The opt-in live Staging smoke suite was skipped, not passed.
+- Neon app-role privilege audit now shows exactly 25 visible WAF/Sentinel tables, each with SELECT/INSERT/UPDATE/DELETE; the 12 D1-owned auth/security tables queried explicitly all return false for all four privileges. The app role also has only the `zone_waf_events_id_seq` USAGE grant. Legacy/non-allowlisted table and sequence grants have been revoked.
+- Cloudflare Hyperdrive config was re-read: it points to Neon `neondb`, branch `main`, role `regal_security_app`, port 5432; caching is disabled. The Staging Worker settings still contain the `SECURITY_DB` Hyperdrive binding. This confirms configuration wiring, not a live Worker-to-Hyperdrive SQL round trip.
+- Active Supabase functions verified: `regal-listing-admin` v6 and `regal-d1-sync` v2. The listing-admin v6 source fix is mirrored in this branch. Supabase data remains empty and failover remains `not_started`; function logs show zero invocations in the checked window, so HTTP E2E is still not run.
+- Remaining gates: deploy the reconciled code to the dedicated Cloudflare Staging Worker; perform a real Hyperdrive SQL probe and Worker-to-Supabase HTTP tests; replace Staging-only mock MFA secret only after confirming current Staging MFA data at D1 quota reset; then run owner-approved authenticated login/session/MFA/admin lifecycle tests. Production Worker and Production D1 remain untouched.
