@@ -90,6 +90,8 @@ Deno.serve(async (req: Request) => {
         return json({ ok: false, error: "unsupported_image_or_size" }, 400);
       const exists = await rest(listingUrl(id));
       if (!exists.body?.length) return json({ ok: false, error: "listing_not_found" }, 404);
+      const current = parsePhotos(exists.body[0].photos);
+      if (current.length >= 4) return json({ ok: false, error: "image_limit_reached" }, 409);
       const ext = ({ "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp", "image/avif":"avif" } as Record<string,string>)[file.type];
       const path = id + "/" + crypto.randomUUID() + "." + ext;
       const upload = await fetch(base + "/storage/v1/object/property-images/" + path.split("/").map(encodeURIComponent).join("/"), {
@@ -99,8 +101,7 @@ Deno.serve(async (req: Request) => {
       const asset = { listing_id: id, object_path: path, content_type: file.type, byte_size: file.size, alt_text: String(form.get("alt_text") || "").slice(0, 240), sort_order: Math.max(0, Math.min(3, Number(form.get("sort_order")) || 0)) };
       const saved = await rest("/rest/v1/listing_assets", { method: "POST", headers: { "content-type": "application/json", Prefer: "return=representation" }, body: JSON.stringify(asset) });
       const publicUrl = base + "/storage/v1/object/public/property-images/" + path.split("/").map(encodeURIComponent).join("/");
-      const current = parsePhotos(exists.body[0].photos);
-      const photos = [...current.filter(x => x !== publicUrl), publicUrl].slice(0, 4);
+      const photos = [...current, publicUrl].slice(0, 4);
       await rest(listingUrl(id), { method: "PATCH", headers: { "content-type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify({ photos: JSON.stringify(photos), updated_at: new Date().toISOString() }) });
       return json({ ok: true, asset: saved.body?.[0] || asset, url: publicUrl });
     }
@@ -152,7 +153,9 @@ Deno.serve(async (req: Request) => {
     if ((req.method === "PATCH" || req.method === "POST") && (action === "update" || action === "save")) {
       const id = String(payload.id || url.searchParams.get("id") || "");
       if (!id) return json({ ok: false, error: "listing_id_required" }, 400);
-      const v = cleanListing(payload);
+      const current = await rest(listingUrl(id));
+      if (!current.body?.length) return json({ ok: false, error: "not_found" }, 404);
+      const v = cleanListing({ ...current.body[0], ...payload });
       const { body } = await rest(listingUrl(id), { method: "PATCH", headers: { "content-type": "application/json", Prefer: "return=representation" }, body: JSON.stringify(v) });
       if (!body?.length) return json({ ok: false, error: "not_found" }, 404);
       return json({ ok: true, item: body[0] });
