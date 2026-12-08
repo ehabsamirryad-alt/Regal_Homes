@@ -44,7 +44,8 @@ function readDeclaredJsonString(source,marker){
  return "";
 }
 const pageHtml=readDeclaredJsonString(s,"const PAGE = "),adminHtml=readDeclaredJsonString(s,"const ADMIN = ");
-const pageDom=pageHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,""),adminDom=adminHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"");\ntest("Homepage and admin contain no inline style tags or attributes",!/<style\b/i.test(pageDom+adminDom)&&!/\sstyle\s*=/i.test(pageDom+adminDom));
+const pageDom=pageHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,""),adminDom=adminHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"");
+test("Homepage and admin contain no inline style tags or attributes",!/<style\b/i.test(pageDom+adminDom)&&!/\sstyle\s*=/i.test(pageDom+adminDom));
 test("Homepage and admin preserve class-based dynamic UI styling",pageHtml.includes("is-filtered-out")&&adminHtml.includes("security-grid-stats")&&adminHtml.includes("is-active"));
 test("No CSSOM inline style mutations remain in Worker code",!/(?:\.style\.(?:cssText|display|opacity|outline|outlineOffset|overflowWrap)\s*=)/.test(s));
 test("Separate public and admin stylesheets are available",/public:/.test(stylesSource)&&/admin:/.test(stylesSource));
