@@ -78,7 +78,7 @@ No production Worker, production D1, admin credentials, MFA enrollment/configura
 
 - Cloudflare Staging Worker has SECURITY_DB bound to Hyperdrive config regal-security-intel-staging (ID 6a33899a589d4ded9e682780a2529a1e).
 - The Hyperdrive config points to the Neon PostgreSQL endpoint ep-small-cloud-bh6b0p3w-pooler.c-10.eu-central-1.aws.neon.tech, database neondb, port 5432, with caching disabled.
-- The Neon app role and schema privileges were independently verified earlier, including WAF/Sentinel DML smoke tests with all temporary rows removed.
+- A fresh direct Neon SQL query as role regal_security_app returned current_database=neondb, current_user=regal_security_app, and query_ok=1. The app role and schema privileges were independently verified earlier, including WAF/Sentinel DML smoke tests with all temporary rows removed.
 - This verifies binding/configuration and Neon-side SQL access, but not a live SQL query initiated by the Cloudflare Worker through Hyperdrive. That runtime proof remains a deployment/test gate; do not label it passed until the Worker itself executes a query and the result is observed.
 
 ## Scheduled background work and pause safety
