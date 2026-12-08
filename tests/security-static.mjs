@@ -6,12 +6,12 @@ test("MFA TOTP uses six digits and 30-second time steps",/digits: "6"/.test(mfaS
 test("MFA secret encryption uses AES-256-GCM",/name: "AES-GCM"/.test(mfaSource)&&/raw\.length !== 32/.test(mfaSource));
 test("Recovery-code HMAC key is purpose-separated with HKDF",/name: "HKDF"/.test(mfaSource)&&/recovery-code-hmac/.test(mfaSource));
 test("TOTP verification supports replay-counter rejection",/counter <= lastCounter/.test(mfaSource));
-test("Admin listing routes enforce sessions",/if\(p\.startsWith\("\/api\/admin\/listings"\)\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
-test("Admin security read enforces session",/if\(p==="\/api\/admin\/security"&&m==="GET"\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
+test("Admin password config is loaded only for login, setup, status and password-confirmed MFA actions",/const needsAdminConfig=\["\\/api\\/admin\\/status","\\/api\\/admin\\/setup","\\/api\\/admin\\/login","\\/api\\/admin\\/mfa\\/enroll\\/start","\\/api\\/admin\\/mfa\\/disable"\]\.includes\(p\)/.test(s));\ntest("Admin listing routes enforce D1-backed sessions without loading password config",/if\(p\.startsWith\("\/api\/admin\/listings"\)\)\{if\(!\(await session\(\)\)\)/.test(s));
+test("Admin security read enforces D1-backed sessions without loading password config",/if\(p==="\/api\/admin\/security"&&m==="GET"\)\{if\(!\(await session\(\)\)\)/.test(s));
 test("Cloudflare AI is not used by security code or admin review endpoints",!/(?:env\.AI|AI\.run|runSecurityAI)/.test(s)&&/\[ai\][\s\S]*binding\s*=\s*["\x27]AI/.test(readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8")));
 test("Cloudflare AI is isolated to bilingual listing translation",translationSource.includes("@cf/meta/m2m100-1.2b")&&translationSource.includes("env.AI.run")&&translationSource.includes("source_lang")&&translationSource.includes("target_lang")&&!translationSource.includes("MICROSOFT_TRANSLATOR_KEY")&&!translationSource.includes("api.mymemory.translated.net")&&!translationSource.includes("libretranslate.de")&&!/env\.AI|AI\.run/.test(s));
 test("Listing translations are cached in D1 for both Arabic and English and retried with cooldown",translationSource.includes("listing_translations")&&translationSource.includes("translation_retry_")&&s.includes("bilingual-v2:")&&s.includes('["ar","en"]'));
-test("Trusted device revocation enforces session",/if\(p==="\/api\/admin\/security\/device\/revoke"&&m==="POST"\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
+test("Trusted device revocation enforces D1-backed sessions without loading password config",/if\(p==="\/api\/admin\/security\/device\/revoke"&&m==="POST"\)\{if\(!\(await session\(\)\)\)/.test(s));
 test("Mutations require same-origin JSON",/if\(mutation\)\{const origin=request\.headers\.get\("Origin"\)[\s\S]{0,400}origin!==u\.origin/.test(s));
 test("Session cookie flags are secure",/rh_session="\+t\+"; HttpOnly; Secure; SameSite=Strict/.test(s));
 test("Login rate limiting exists",/rateLimit\("login:"[\s\S]{0,120}900000/.test(s));
@@ -78,7 +78,7 @@ test("Security monitor failures are visible in Worker observability logs",s.incl
 test("Admin sessions are bound server-side to an active trusted-device record",/JOIN trusted_devices td ON td.token_hash=s.device_token_hash AND td.revoked=0/.test(s)&&/return !!r&&!!r.device_token_hash/.test(s)&&/s\.device_token_hash/.test(s));
 test("IP and User-Agent changes alone do not invalidate a trusted browser token",s.includes("UPDATE trusted_devices SET last_ip=?,last_seen=?,label=?")&&s.includes("td.token_hash=s.device_token_hash AND td.revoked=0"));
 test("GitHub Actions test traffic requires a signed GitHub OIDC identity",s.includes("isTrustedGitHubSecurityTest")&&s.includes("RSASSA-PKCS1-v1_5")&&s.includes("token.actions.githubusercontent.com")&&s.includes("regal-homes-security-tests"));
-test("Signed CI identity suppresses only event and visit telemetry, not authentication guards",s.includes("if(securityTestRequest)return")&&s.includes("if(!cfg||!(await session()))"));
+test("Signed CI identity suppresses only event and visit telemetry, not authentication guards",s.includes("if(securityTestRequest)return")&&s.includes("if(!(await session()))"));
 test("Homepage visits are deduplicated within a 15-minute window and never scored as attacks",s.includes("now-900000")&&!/event_type='public_page_visit'/.test(s));
 test("Repeated security events are presented as grouped incidents",s.includes("occurrence_count")&&s.includes("CAST(created_at/900000 AS INTEGER)"));
 test("Unauthorized admin writes are classified as high severity",s.includes('write?"high":"info"')&&s.includes("unauthorized_admin_mutation"));
