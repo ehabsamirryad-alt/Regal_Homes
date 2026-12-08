@@ -43,7 +43,7 @@ test("WAF and Sentinel tables route to Neon while authentication tables stay on 
 });
 
 test("mixed D1 and Neon batches are rejected instead of pretending to be atomic",()=>{
-  const d1={prepare(query){return {query}},batch(){return Promise.resolve([])},exec(){return Promise.resolve({})}};
+  const d1={prepare(query){return {query,bind(){return this}}},batch(){return Promise.resolve([])},exec(){return Promise.resolve({})}};
   const routed=routeSecurityDatabase({DB:d1,SECURITY_DB:{connectionString:"postgres://unit-test-only"}});
   const neon=routed.DB.prepare("UPDATE zone_waf_config SET enabled=?").bind(1);
   const auth=routed.DB.prepare("DELETE FROM admin_sessions WHERE expires_at<?").bind(0);
