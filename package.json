@@ -2,7 +2,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:syntax": "node --check worker.js && node --check translations.mjs && node --check passwords.js && node --check mfa.js && node --check styles.js && node --check tests/staging-smoke.mjs && node --check tests/css-chromium-simulation.mjs",
+    "test:syntax": "node --check worker.js && node --check neon-security-db.js && node --check sentinel.js && node --check waf-learning.js && node --check zone-waf.js && node --check zone-waf-client.js && node --check waf-audit.js && node --check translations.mjs && node --check passwords.js && node --check mfa.js && node --check styles.js && node --check tests/staging-smoke.mjs && node --check tests/css-chromium-simulation.mjs",
     "test:static": "node tests/security-static.mjs",
     "test:unit": "node --test tests/*.test.mjs",
     "test:staging": "node tests/staging-smoke.mjs",
@@ -16,5 +16,8 @@
   "devDependencies": {
     "playwright-core": "1.58.0",
     "@sparticuz/chromium": "158.0.0"
+  },
+  "dependencies": {
+    "postgres": "3.4.7"
   }
 }

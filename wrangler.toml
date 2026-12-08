@@ -14,7 +14,7 @@ database_id = "5822c8df-b109-411d-9832-e8ddfaab24cf"
 binding = "AI"
 
 [triggers]
-crons = ["* * * * *"]
+crons = ["*/5 * * * *", "15 0 * * *"]
 
 [observability]
 enabled = true

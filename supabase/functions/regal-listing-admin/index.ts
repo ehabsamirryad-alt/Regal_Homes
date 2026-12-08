@@ -55,6 +55,8 @@ Deno.serve(async (req: Request) => {
     if (!row?.enabled || !safeEqual(await sha256(secret), String(row.secret_sha256 || ""))) return json({ ok: false, error: "unauthorized" }, 401);
 
     const url = new URL(req.url), action = url.searchParams.get("action") || "";
+    const isMultipart = req.headers.get("content-type")?.includes("multipart/form-data") || false;
+    const payload = req.method === "GET" || isMultipart ? {} : await req.json().catch(() => ({}));
     const rest = async (path: string, init: RequestInit = {}) => {
       const r = await fetch(base + path, { ...init, headers: { ...headers, ...(init.headers || {}) }, signal: AbortSignal.timeout(15000) });
       const body = await r.text();
@@ -152,7 +154,7 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, asset: saved.body?.[0] || asset, url: publicUrl });
     }
 
-    const payload = req.method === "GET" ? {} : await req.json().catch(() => ({}));
+
     if (req.method === "POST" && action === "import_batch") {
       const listings = Array.isArray(payload.listings) ? payload.listings : [];
       const translations = Array.isArray(payload.translations) ? payload.translations : [];
