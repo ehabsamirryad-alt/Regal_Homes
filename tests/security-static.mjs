@@ -47,7 +47,7 @@ const pageHtml=readDeclaredJsonString(s,"const PAGE = "),adminHtml=readDeclaredJ
 const pageDom=pageHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,""),adminDom=adminHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"");
 test("Homepage and admin contain no inline style tags or attributes",!/<style\b/i.test(pageDom+adminDom)&&!/\sstyle\s*=/i.test(pageDom+adminDom));
 test("Homepage and admin preserve class-based dynamic UI styling",pageHtml.includes("is-filtered-out")&&adminHtml.includes("security-grid-stats")&&adminHtml.includes("is-active"));
-test("No CSSOM inline style mutations remain in Worker code",!/(?:\.style\.(?:cssText|display|opacity|outline|outlineOffset|overflowWrap)\s*=)/.test(s));
+test("Worker code does not mutate inline CSSOM styles",!/\.style\./.test(s));
 test("Separate public and admin stylesheets are available",/public:/.test(stylesSource)&&/admin:/.test(stylesSource));
 test("Admin login requires MFA challenge before creating a session when MFA is enabled",s.includes("mfaRequired:true")&&s.indexOf("mfaRequired:true")<s.indexOf('loginStage="trusted_device"')&&s.includes("rh_mfa_challenge="));
 test("MFA verification is a separate endpoint and only then creates an MFA-verified admin session",s.includes('/api/admin/mfa/verify')&&s.includes('INSERT INTO admin_sessions(token_hash,expires_at,mfa_verified,device_token_hash) VALUES(?,?,1,?)')&&s.includes("login_success_mfa_totp"));
