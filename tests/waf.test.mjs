@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchWafSignature } from "../zone-waf.js";
+import { matchWafSignature, inspectZoneWaf } from "../zone-waf.js";
 import { classifyWafIndicator } from "../waf-learning.js";
 
 test("scanner signatures detect common sensitive-path probes",()=>{
@@ -64,4 +64,37 @@ test("unmapped CVEs remain review items rather than confirmed site vulnerabiliti
   });
   assert.equal(result.relevance,"needs_asset_mapping");
   assert.match(result.relevance_reason,/لا تطابق/);
+});
+
+function mockWafEnv(config,rules){
+  return {DB:{prepare(query){return {
+    bind(){return this;},
+    async first(){return query.includes("zone_waf_config")?config:null;},
+    async all(){return {results:rules};}
+  };}}};
+}
+
+test("Zone WAF engine records a monitor-only detection without blocking",async()=>{
+  const env=mockWafEnv({enabled:1,mode:"monitor"},[
+    {rule_id:"WAF-SCAN-001",category:"scanner",severity:"high",action:"block",threshold:null,window_seconds:null}
+  ]);
+  const hit=await inspectZoneWaf(new Request("https://test.invalid/.env"),env,"203.0.113.10","/.env","GET");
+  assert.equal(hit.event.rule_id,"WAF-SCAN-001");
+  assert.equal(hit.event.action,"monitor");
+});
+
+test("Zone WAF enforcement blocks only when both engine and rule are in enforce/block mode",async()=>{
+  const env=mockWafEnv({enabled:1,mode:"enforce"},[
+    {rule_id:"WAF-SCAN-001",category:"scanner",severity:"high",action:"block",threshold:null,window_seconds:null}
+  ]);
+  const hit=await inspectZoneWaf(new Request("https://test.invalid/.env"),env,"203.0.113.10","/.env","GET");
+  assert.equal(hit.event.action,"block");
+  assert.equal(hit.event.status,403);
+});
+
+test("Disabled Zone WAF exits before evaluating rules",async()=>{
+  const env=mockWafEnv({enabled:0,mode:"enforce"},[
+    {rule_id:"WAF-SCAN-001",category:"scanner",severity:"high",action:"block",threshold:null,window_seconds:null}
+  ]);
+  assert.equal(await inspectZoneWaf(new Request("https://test.invalid/.env"),env,"203.0.113.10","/.env","GET"),null);
 });
