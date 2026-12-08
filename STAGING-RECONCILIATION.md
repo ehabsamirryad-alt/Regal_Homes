@@ -191,3 +191,14 @@ No D1 SQL reads were issued during this validation round.
 - The PR source imports the npm package `postgres` from `neon-security-db.js`. A Cloudflare Worker upload must use a correctly bundled module graph (e.g. a Wrangler/esbuild build) and preserve the Staging-only bindings/configuration. Uploading the raw source modules without bundling the npm dependency is not an acceptable deployment. No deployment was attempted because the available Vercel Preview build is static-only and no verified Wrangler build artifact is available from it.
 - No D1 SQL reads were performed in this verification round. No Production Worker, Production D1, production secret, admin password, MFA state, session, or native Cloudflare edge WAF/DDoS setting was changed.
 - PR #79 remains draft and unmerged. Keep it that way until the real Staging deployment and all live E2E gates above pass.
+
+
+
+## Cloudflare Workers Builds discovery — 2026-12-08
+
+- Cloudflare account build-minute metadata reports `has_reached_build_minutes_limit=false`; the account allowance is not currently exhausted.
+- The dedicated Staging Worker has immutable script tag `71ef3a6d4248454e97399c6b866944fd`, but Cloudflare Workers Builds currently has no build configuration associated with that tag, no triggers, and no build tokens. Therefore there is no existing Cloudflare Git-based pipeline to run for this Worker.
+- Cloudflare Workers Builds can compile the private repository with Wrangler and install the `postgres` dependency, then deploy using `npx wrangler deploy --config wrangler.staging.toml`. This is the viable path to avoid a manual unbundled upload and to keep the build/deploy target isolated to Staging.
+- Creating that pipeline requires a GitHub repository connection and a dedicated build token / Cloudflare deploy token. No connection, token, or build configuration was created in this review. Do not configure the main branch or root `wrangler.toml` as the Staging production branch; the intended target must remain `repair/restore-cloudflare-staging-modules-20261208` and the Staging Wrangler config only.
+- The latest Vercel Preview for commit `98fdd952d06f6a429583b0d32f1aef5a8f9cb9ff` is READY (deployment `dpl_7FHTarxyhDGH8RxUx4KuJ6Fo4TqV`). Its build ran `npm run verify`: 65/65 static security checks passed; 40/40 unit tests passed (0 failed, 0 skipped); Chromium desktop 1440×900 and mobile 390×844 simulations passed navigation with no horizontal overflow or inline CSS; the opt-in live Staging smoke test explicitly skipped because `RH_STAGING_RUN_SMOKE=1` was not set. This remains a static Vercel preview, not a Cloudflare Worker runtime deployment.
+- No D1 SQL reads, production Worker deployment, production D1 changes, production credential changes, or native Cloudflare edge WAF/DDoS changes were performed in this round.
