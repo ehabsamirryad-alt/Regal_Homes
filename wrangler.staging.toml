@@ -4,7 +4,7 @@
 name = "regal-homes-security-staging"
 main = "worker.js"
 compatibility_date = "2026-12-04"
-compatibility_flags = ["nodejs_compat_v2"]
+# compatibility_date 2026-12-04 enables Node.js compatibility by default; no explicit flag needed.
 account_id = "42eb84cda28788392a3b38a684fd16cb"
 workers_dev = true
 keep_vars = true
