@@ -7,6 +7,9 @@ test("MFA secret encryption uses AES-256-GCM",/name: "AES-GCM"/.test(mfaSource)&
 test("Recovery-code HMAC key is purpose-separated with HKDF",/name: "HKDF"/.test(mfaSource)&&/recovery-code-hmac/.test(mfaSource));
 test("TOTP verification supports replay-counter rejection",/counter <= lastCounter/.test(mfaSource));
 test("Admin password config is loaded only for login, setup, status and password-confirmed MFA actions",s.includes('const needsAdminConfig=["/api/admin/status","/api/admin/setup","/api/admin/login","/api/admin/mfa/enroll/start","/api/admin/mfa/disable"].includes(p)'));
+test("Admin config reads are scoped to authentication and password-confirmation routes",s.includes('const needsAdminConfig=["/api/admin/status","/api/admin/setup","/api/admin/login","/api/admin/mfa/enroll/start","/api/admin/mfa/disable"].includes(p)'));
+test("Admin status degrades gracefully when D1 reads are temporarily unavailable",s.includes("temporarilyUnavailable:true,error:")&&s.includes("},200);"));
+test("Admin login form remains visible when status initialization fails",s.includes("async function init(){try{let s=await api")&&s.includes("$(\\\"login\\\").classList.remove(\\\"hide\\\");say(e.message"));
 test("Admin listing routes enforce D1-backed sessions without loading password config",s.includes('if(p.startsWith("/api/admin/listings")){if(!(await session()))'));
 test("Admin security read enforces D1-backed sessions without loading password config",s.includes('if(p==="/api/admin/security"&&m==="GET"){if(!(await session()))'));
 test("Cloudflare AI is not used by security code or admin review endpoints",!/(?:env\.AI|AI\.run|runSecurityAI)/.test(s)&&/\[ai\][\s\S]*binding\s*=\s*["\x27]AI/.test(readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8")));
