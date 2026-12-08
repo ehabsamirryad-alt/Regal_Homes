@@ -35,4 +35,7 @@ The current staging account inspection showed mock placeholder values for severa
 - Do not deploy this branch until the Worker entry point and its WAF/Sentinel data-access paths have been reconciled and tested.
 - Cloudflare edge WAF/DDoS controls remain managed by Cloudflare; this application-level WAF does not replace them.
 - Authentication, MFA, session, and auth rate-limit persistence stays on D1.
-- WAF/Sentinel application data is intended for Neon via `SECURITY_DB`; the binding being present does not prove runtime connectivity or that the application is using Neon.
+- WAF and Sentinel application tables are routed through `neon-security-db.js` to Neon via `SECURITY_DB`; the explicit allowlist keeps admin authentication, MFA, sessions, trusted devices, auth rate limits, listings and translation cache on D1. Mixed D1/Neon SQL statements and batches are rejected rather than silently split.
+- Zone WAF is seeded in Neon with nine baseline rules and `mode=monitor`; all rules start as monitor-only. This is a new staging baseline, not a copy of the D1 staging rows (Cloudflare D1's daily read quota blocked export during this pass). No blocking mode is enabled.
+- A staging-only WAF synthetic-test control row exists in Neon. The WAF dashboard, API routes, request inspection, rule/config audit and synthetic-test summaries are wired to Neon in the source branch.
+- The Hyperdrive binding being present does not prove runtime connectivity; a successful Cloudflare Worker runtime test is still required before deployment.
