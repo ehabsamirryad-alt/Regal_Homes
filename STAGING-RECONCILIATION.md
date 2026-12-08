@@ -33,15 +33,19 @@ Compared with the active Cloudflare Staging bundle:
 
 The earlier statement that all four files matched byte-for-byte was too broad. Only three are exact copies; waf-learning.js contains the deliberate database-routing change described above.
 
-## Authentication compatibility warning
+## Authentication compatibility — core route parity restored
 
-The GitHub repair branch's authentication helpers differ from the active Cloudflare Worker source:
-- GitHub session() requires both rh_session and rh_device cookies.
-- The active Cloudflare Worker validates the session record and trusted-device association through its deployed helper, with a different cookie-read path.
-- The active Worker also has a session diagnostic response in /api/admin/status that is not present in the GitHub branch.
-- MFA status/verify/enrollment/disable and trusted-device-revoke route blocks were byte-for-byte identical in the comparison; login/session/status helpers were not.
+PR #79 now carries the active Staging Worker behavior for the compared authentication/session paths. The following source blocks were compared directly against the current Cloudflare Staging bundle and are byte-for-byte identical after the reconciliation commit:
+- session cookie reader and session validation helper;
+- admin login route, including the active 64-character trusted-device cookie validation;
+- /api/admin/status diagnostic response;
+- logout route;
+- MFA verify, status, enrollment-start, enrollment-confirm, and disable routes;
+- trusted-device revoke route.
 
-No attempt was made to rewrite either authentication implementation. This is a deployment blocker: do not deploy PR #79 over the active Staging Worker until the owner-approved auth/session behavior is reconciled and regression-tested. Production auth/session behavior must remain untouched.
+Important detail: the active Staging implementation requires the rh_session cookie and verifies its server-side session row is bound to a non-revoked trusted_devices row. It does not require the rh_device cookie on every authenticated request. PR #79 has been aligned to that existing behavior rather than silently changing the authentication contract. The static assertion was corrected to test this actual server-side binding.
+
+This establishes source parity for the compared routes; it does not replace live authenticated regression testing. Use only staging-owned credentials and do not mutate the owner's password, MFA enrollment, recovery codes, or active sessions without separate explicit approval. Production auth/session code and data remain untouched.
 
 ## Supabase compatibility warning
 
@@ -49,7 +53,7 @@ The GitHub branch contains Supabase listing-admin/failover code paths (including
 
 ## Remaining deployment gates
 
-1. Preserve the active Cloudflare auth/session behavior unless the owner explicitly approves a change; reconcile the GitHub implementation without weakening security.
+1. Run staging-only authenticated regression tests for the now-reconciled login/session/MFA/status/logout routes. Use owner-managed staging credentials; do not mutate the owner's password, MFA enrollment, recovery codes, or sessions without separate approval.
 2. Verify Supabase listing CRUD/failover behavior against the Staging Supabase project and isolated D1.
 3. Export only approved WAF/Sentinel data from Staging D1 if historical rows are needed and the D1 read quota permits it. Never export auth/MFA/session/trusted-device data or listings into Neon.
 4. Exercise the Neon adapter from an isolated Cloudflare Worker runtime through Hyperdrive; schema/role tests alone do not prove connectivity.
