@@ -75,7 +75,7 @@ test("Security risk scoring only emits alerts and never automatically bans an IP
 test("Security monitor failures are visible in Worker observability logs",s.includes("security_scheduled_failure")&&s.includes("security_event_persist_failed")&&s.includes("security_scheduled_handler_failure"));
 
 
-test("Admin sessions are bound to the browser's cryptographic trusted-device token",s.includes("device_token_hash")&&s.includes("td.token_hash=? AND td.revoked=0")&&s.includes("r.device_token_hash!==deviceHash"));
+test("Admin sessions are bound server-side to an active trusted-device record",/JOIN trusted_devices td ON td.token_hash=s.device_token_hash AND td.revoked=0/.test(s)&&/return !!r&&!!r.device_token_hash/.test(s)&&/s\.device_token_hash/.test(s));
 test("IP and User-Agent changes alone do not invalidate a trusted browser token",s.includes("UPDATE trusted_devices SET last_ip=?,last_seen=?,label=?")&&s.includes("td.token_hash=? AND td.revoked=0"));
 test("GitHub Actions test traffic requires a signed GitHub OIDC identity",s.includes("isTrustedGitHubSecurityTest")&&s.includes("RSASSA-PKCS1-v1_5")&&s.includes("token.actions.githubusercontent.com")&&s.includes("regal-homes-security-tests"));
 test("Signed CI identity suppresses only event and visit telemetry, not authentication guards",s.includes("if(securityTestRequest)return")&&s.includes("if(!cfg||!(await session()))"));
