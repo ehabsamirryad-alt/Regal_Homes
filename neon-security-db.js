@@ -60,6 +60,11 @@ function neonTablesIn(sql) {
 function d1TablesIn(sql) {
   return D1_ONLY_TABLES.filter(name=>new RegExp("\\b"+name+"\\b","i").test(sql));
 }
+function qualifySecurityTables(sql) {
+  const names = [...NEON_TABLES].sort((a,b)=>b.length-a.length).join("|");
+  const pattern = new RegExp("(\\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\\s+(?:ONLY\\s+)?)(?:\\\"?)("+names+")(?:\\\"?)(?!\\s*\\.)","gi");
+  return String(sql).replace(pattern, (_match, prefix, table) => prefix + "security." + table);
+}
 function routeForSql(sql) {
   const neon=neonTablesIn(sql),d1=d1TablesIn(sql);
   if(neon.length&&d1.length)throw new Error("cross_database_query_not_supported: "+[...new Set([...neon,...d1])].join(","));
@@ -80,7 +85,7 @@ function clientFor(binding) {
 class NeonStatement {
   constructor(binding,query){this.binding=binding;this.query=query;this.values=[];this[NEON_STATEMENT]=true;}
   bind(...values){this.values=values;return this;}
-  snapshot(){return {query:translateSqliteQuery(this.query),values:this.values};}
+  snapshot(){return {query:translateSqliteQuery(qualifySecurityTables(this.query)),values:this.values};}
   async execute(tx){
     const {query,values}=this.snapshot();
     return (tx||clientFor(this.binding)).unsafe(query,values);
@@ -131,7 +136,7 @@ export function routeSecurityDatabase(env) {
     exec(query){
       const route=routeForSql(String(query));
       if(route==="d1")return d1.exec(query);
-      return clientFor(binding).unsafe(translateSqliteQuery(String(query)));
+      return clientFor(binding).unsafe(translateSqliteQuery(qualifySecurityTables(String(query))));
     }
   };
   const routed=Object.create(env);
