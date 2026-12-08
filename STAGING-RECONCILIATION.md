@@ -118,3 +118,12 @@ No production Worker, production D1, admin credentials, MFA enrollment/configura
 - Fixed the Postgres.js Hyperdrive client options: removed `prepare: false`. Cloudflare's Hyperdrive guidance explicitly warns against disabling prepared statements with Postgres.js because transaction pooling may intermittently hang or fail otherwise.
 - Re-audited the Neon application role. It had inherited grants on ten legacy/non-allowlisted tables, including the mirrored `security_events` table. Revoked all table privileges on those ten tables and revoked the two unused sequence grants. The role now has DML only on the all 25 explicit WAF/Sentinel allowlisted tables and USAGE only on `zone_waf_events_id_seq`. All eleven auth-shaped tables remain denied and authentication continues to use D1 only.
 - These changes affect the repair branch and Neon grants only. No Production Worker, Production D1, admin password, MFA enrollment, session, trusted device, or property data was changed.
+
+
+## Supabase Edge Function correction (2026-12-08)
+
+- Found and fixed a runtime temporal-dead-zone bug in `regal-listing-admin`: the `finalize_import` action referenced `payload` before its later `const payload` declaration. The request payload is now parsed immediately after action detection, before all action handlers; multipart upload requests are explicitly excluded from JSON parsing so their form-data body remains readable.
+- Deployed the corrected `regal-listing-admin` Edge Function as active version 6 (`verify_jwt=false` remains intentional because the handler enforces timestamped shared-secret authentication itself). The deployed source was fetched again and verified to contain the corrected order and multipart guard.
+- Synced the exact deployed version-6 source into `supabase/functions/regal-listing-admin/index.ts` in this repair branch and added contract regression tests in `tests/supabase-functions.test.mjs`.
+- `regal-d1-sync` remains active version 2. Supabase database health was rechecked: 0 listings, 0 translations, 0 assets; failover remains `not_started`; no import/migration was run.
+- Supabase function logs show zero invocations in the checked last-24-hour window. Therefore deployment/source validation is complete, but Worker-to-Edge-Function HTTP E2E is still pending; it must be run after the reconciled Worker is safely deployed to isolated Staging and its secret-authenticated request path is available.
