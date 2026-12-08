@@ -49,3 +49,10 @@ test("mixed D1 and Neon batches are rejected instead of pretending to be atomic"
   const auth=routed.DB.prepare("DELETE FROM admin_sessions WHERE expires_at<?").bind(0);
   assert.throws(()=>routed.DB.batch([neon,auth]),/cross_database_batch_not_supported/);
 });
+
+test("Postgres.js keeps prepared statements enabled for Hyperdrive transaction pooling",async()=>{
+  const {readFile}=await import("node:fs/promises");
+  const source=await readFile(new URL("../neon-security-db.js",import.meta.url),"utf8");
+  assert.match(source,/postgres\(connectionString,\{max:5,idle_timeout:20,connect_timeout:10\}\)/);
+  assert.doesNotMatch(source,/prepare\s*:\s*false/);
+});
