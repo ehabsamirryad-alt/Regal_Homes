@@ -40,8 +40,8 @@ export function buildCveAssessmentStatements(env,cve,assets,now=Date.now()){
  const published=String(cve.published||"");
  const assessment=env.DB.prepare("INSERT INTO waf_intel_cve_assessments(cve_id,identifier_valid,nvd_verified,cisa_kev,cvss_version,cvss_score,cvss_severity,affected_products_json,cpe_matches_json,asset_match_status,asset_match_reason,published_at,last_modified_at,verified_at,updated_at) VALUES(?,1,1,COALESCE((SELECT cisa_kev FROM waf_intel_cve_assessments WHERE cve_id=?),0),?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(cve_id) DO UPDATE SET identifier_valid=1,nvd_verified=1,cvss_version=excluded.cvss_version,cvss_score=excluded.cvss_score,cvss_severity=excluded.cvss_severity,affected_products_json=excluded.affected_products_json,cpe_matches_json=excluded.cpe_matches_json,asset_match_status=excluded.asset_match_status,asset_match_reason=excluded.asset_match_reason,published_at=excluded.published_at,last_modified_at=excluded.last_modified_at,verified_at=excluded.verified_at,updated_at=excluded.updated_at")
   .bind(id,id,cvss.version,cvss.score,cvss.severity,JSON.stringify(products).slice(0,20000),JSON.stringify(matches).slice(0,12000),status,reason,published,nowIso,now,now);
- const indicatorUpdate=env.DB.prepare("UPDATE waf_intel_indicators SET severity=COALESCE(?,severity),confidence=95,updated_at=? WHERE indicator_type='cve' AND indicator_value=?")
-  .bind(cvss.severity,now,id);
+ const indicatorUpdate=env.DB.prepare("UPDATE waf_intel_indicators SET severity=COALESCE(?,severity),confidence=95,updated_at=? WHERE indicator_id IN (?,?) AND indicator_type='cve' AND indicator_value=?")
+  .bind(cvss.severity,now,"nvd-cve:"+id,"cisa-kev:"+id,id);
  return [assessment,indicatorUpdate];
 }
 export async function markCisaKevIds(env,ids,now=Date.now()){
