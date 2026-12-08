@@ -36,7 +36,7 @@ test("WAF and Sentinel tables route to Neon while authentication tables stay on 
   const env={DB:d1,SECURITY_DB:{connectionString:"postgres://unit-test-only"}};
   const routed=routeSecurityDatabase(env);
   const waf=routed.DB.prepare("SELECT * FROM zone_waf_rules WHERE enabled=?").bind(1);
-  assert.equal(waf.snapshot().query,"SELECT * FROM zone_waf_rules WHERE enabled=$1");
+  assert.equal(waf.snapshot().query,"SELECT * FROM security.zone_waf_rules WHERE enabled=$1");
   assert.equal(calls.length,0);
   routed.DB.prepare("SELECT * FROM admin_sessions WHERE token_hash=?");
   assert.equal(calls.length,1);
