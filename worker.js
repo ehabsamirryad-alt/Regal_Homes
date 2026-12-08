@@ -78,7 +78,7 @@ const syncPublicListingsToSupabase=async(env)=>{
   const payload={source_database_id:env.SENTINEL_DATABASE_ID,sync_id:syncId,listings,translations,checksum};
   const rawBody=JSON.stringify(payload);if(new TextEncoder().encode(rawBody).byteLength>6000000)throw new Error("supabase_failover_payload_too_large");
   let base=String(env.SUPABASE_URL);while(base.endsWith("/"))base=base.slice(0,-1);
-  const response=await fetch(base+"/functions/v1/regal-d1-sync",{method:"POST",headers:{"content-type":"application/json","x-regal-sync-secret":env.SUPABASE_SYNC_SECRET,"x-regal-sync-timestamp":String(Date.now())},body:rawBody,signal:AbortSignal.timeout(20000)});
+  const response=await fetch(base+"/functions/v1/regal-staging-d1-sync",{method:"POST",headers:{"content-type":"application/json","x-regal-sync-secret":env.SUPABASE_SYNC_SECRET,"x-regal-sync-timestamp":String(Date.now())},body:rawBody,signal:AbortSignal.timeout(20000)});
   if(!response.ok)throw new Error("supabase_failover_sync_http_"+response.status);
   const result=await response.json();if(!result?.ok)throw new Error("supabase_failover_sync_rejected");
   console.log("supabase_failover_sync_success",JSON.stringify({sync_id:syncId,listing_rows:listings.length,translation_rows:translations.length}));
