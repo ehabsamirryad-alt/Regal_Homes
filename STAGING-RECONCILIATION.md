@@ -136,3 +136,21 @@ No production Worker, production D1, admin credentials, MFA enrollment/configura
 - Cloudflare Hyperdrive config was re-read: it points to Neon `neondb`, branch `main`, role `regal_security_app`, port 5432; caching is disabled. The Staging Worker settings still contain the `SECURITY_DB` Hyperdrive binding. This confirms configuration wiring, not a live Worker-to-Hyperdrive SQL round trip.
 - Active Supabase functions verified: `regal-listing-admin` v6 and `regal-d1-sync` v2. The listing-admin v6 source fix is mirrored in this branch. Supabase data remains empty and failover remains `not_started`; function logs show zero invocations in the checked window, so HTTP E2E is still not run.
 - Remaining gates: deploy the reconciled code to the dedicated Cloudflare Staging Worker; perform a real Hyperdrive SQL probe and Worker-to-Supabase HTTP tests; replace Staging-only mock MFA secret only after confirming current Staging MFA data at D1 quota reset; then run owner-approved authenticated login/session/MFA/admin lifecycle tests. Production Worker and Production D1 remain untouched.
+
+
+## Hyperdrive adapter runtime review — 2026-12-08 15:05 UTC
+
+- A direct Neon session as `regal_security_app` showed `search_path="$user", public`; unqualified `zone_waf_rules` did not resolve, while `security.zone_waf_rules` did. This would have caused the first live Worker-to-Hyperdrive query to fail even though the Hyperdrive binding and table grants were correct.
+- Set the database-scoped role default to `search_path=security, public`. The setting is present in `pg_db_role_setting`; existing pooled sessions may retain the previous value until reconnect.
+- Added explicit `security.` qualification for allowlisted Neon tables in the adapter as a robust runtime safeguard, and added a unit regression test. This avoids depending on pooled-session startup state.
+- The adapter correction is committed to the PR branch; Vercel Preview build is queued/in progress at the time of this note. Do not claim the new unit test has passed until the build completes.
+
+## Staging operational-secret gate — 2026-12-08 15:05 UTC
+
+The active Cloudflare Staging Worker currently exposes placeholder values for `MFA_ENCRYPTION_KEY`, `CLOUDFLARE_AUDIT_TOKEN`, `RESEND_API_KEY`, and `SENTINEL_BRIDGE_SECRET` (each is explicitly marked LOCAL_MOCK_ONLY). These are not operational secrets. The `SUPABASE_SYNC_SECRET` binding exists as a secret binding, but its value is never read or displayed and equality with the Supabase stored hash has not been proven by HTTP E2E.
+
+Consequences:
+- Authenticated MFA lifecycle tests cannot be considered valid until the isolated Staging MFA key is safely provisioned and existing Staging MFA state is inspected after D1 quota reset.
+- Sentinel bridge/audit integrations cannot be considered operational while their bindings are placeholders.
+- Do not copy any production secret into Staging. Generate isolated Staging-only credentials, coordinate the Supabase sync hash for the Staging sync secret, and verify each with redacted HTTP checks.
+- No D1 reads were performed during this review; the exhausted D1 quota remains untouched.
