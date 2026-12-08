@@ -6,12 +6,13 @@ test("MFA TOTP uses six digits and 30-second time steps",/digits: "6"/.test(mfaS
 test("MFA secret encryption uses AES-256-GCM",/name: "AES-GCM"/.test(mfaSource)&&/raw\.length !== 32/.test(mfaSource));
 test("Recovery-code HMAC key is purpose-separated with HKDF",/name: "HKDF"/.test(mfaSource)&&/recovery-code-hmac/.test(mfaSource));
 test("TOTP verification supports replay-counter rejection",/counter <= lastCounter/.test(mfaSource));
-test("Admin password config is loaded only for login, setup, status and password-confirmed MFA actions",/const needsAdminConfig=\["\\/api\\/admin\\/status","\\/api\\/admin\\/setup","\\/api\\/admin\\/login","\\/api\\/admin\\/mfa\\/enroll\\/start","\\/api\\/admin\\/mfa\\/disable"\]\.includes\(p\)/.test(s));\ntest("Admin listing routes enforce D1-backed sessions without loading password config",/if\(p\.startsWith\("\/api\/admin\/listings"\)\)\{if\(!\(await session\(\)\)\)/.test(s));
-test("Admin security read enforces D1-backed sessions without loading password config",/if\(p==="\/api\/admin\/security"&&m==="GET"\)\{if\(!\(await session\(\)\)\)/.test(s));
+test("Admin password config is loaded only for login, setup, status and password-confirmed MFA actions",s.includes('const needsAdminConfig=["/api/admin/status","/api/admin/setup","/api/admin/login","/api/admin/mfa/enroll/start","/api/admin/mfa/disable"].includes(p)'));
+test("Admin listing routes enforce D1-backed sessions without loading password config",s.includes('if(p.startsWith("/api/admin/listings")){if(!(await session()))'));
+test("Admin security read enforces D1-backed sessions without loading password config",s.includes('if(p==="/api/admin/security"&&m==="GET"){if(!(await session()))'));
 test("Cloudflare AI is not used by security code or admin review endpoints",!/(?:env\.AI|AI\.run|runSecurityAI)/.test(s)&&/\[ai\][\s\S]*binding\s*=\s*["\x27]AI/.test(readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8")));
 test("Cloudflare AI is isolated to bilingual listing translation",translationSource.includes("@cf/meta/m2m100-1.2b")&&translationSource.includes("env.AI.run")&&translationSource.includes("source_lang")&&translationSource.includes("target_lang")&&!translationSource.includes("MICROSOFT_TRANSLATOR_KEY")&&!translationSource.includes("api.mymemory.translated.net")&&!translationSource.includes("libretranslate.de")&&!/env\.AI|AI\.run/.test(s));
 test("Listing translations are cached in D1 for both Arabic and English and retried with cooldown",translationSource.includes("listing_translations")&&translationSource.includes("translation_retry_")&&s.includes("bilingual-v2:")&&s.includes('["ar","en"]'));
-test("Trusted device revocation enforces D1-backed sessions without loading password config",/if\(p==="\/api\/admin\/security\/device\/revoke"&&m==="POST"\)\{if\(!\(await session\(\)\)\)/.test(s));
+test("Trusted device revocation enforces D1-backed sessions without loading password config",s.includes('if(p==="/api/admin/security/device/revoke"&&m==="POST"){if(!(await session()))'));
 test("Mutations require same-origin JSON",/if\(mutation\)\{const origin=request\.headers\.get\("Origin"\)[\s\S]{0,400}origin!==u\.origin/.test(s));
 test("Session cookie flags are secure",/rh_session="\+t\+"; HttpOnly; Secure; SameSite=Strict/.test(s));
 test("Login rate limiting exists",/rateLimit\("login:"[\s\S]{0,120}900000/.test(s));
