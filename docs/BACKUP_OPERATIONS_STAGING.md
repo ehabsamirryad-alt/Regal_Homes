@@ -79,7 +79,7 @@ The 02:15 UTC schedule intentionally starts after Cloudflare's D1 free-tier dail
 
 A D1 operation returned numeric error `7500`. This code is a generic D1 error and is not proof that the daily row-read limit was exhausted. Cloudflare's current debugging guide says the full error text is required to distinguish a platform failure from a SQLite error. The full original error text/Ray ID was not retained in the runbook, so the cause remains unconfirmed. No paid plan upgrade was made.
 
-The dedicated restore database was confirmed empty before the daily read limit was exhausted. A later database metadata read confirmed `num_tables=0` and `file_size=12,288` bytes for the restore target; this metadata call does not enumerate user rows. No import has been run.
+The dedicated restore target `regal-restore-drill-empty-20261209b` was confirmed with `num_tables=0` and `file_size=12,288` bytes. Separately, a database named `regal-homes-restore-verification-20261209` (`0c9f373c-ab65-4dae-b4e5-7e7fee8e8bcd`) exists, created 2026-12-08 22:30:14 UTC, with 22 tables and 344,064 bytes — matching the Staging database's reported 22 tables and 344,064 bytes. D1 usage analytics show 1,490 rows written to that database in the window, suggesting it may already contain a restored snapshot. This is only a candidate restore; it has not passed schema/row-count/integrity comparison and must not be treated as accepted until verified. Do not delete either database.
 
 Before import:
 1. Wait for the daily quota reset.
