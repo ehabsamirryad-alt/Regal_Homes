@@ -2,6 +2,14 @@
 -- Source: production D1 sqlite_master metadata read-only snapshot, 2026-12-08.
 -- Listing/content tables are intentionally excluded; they belong in Supabase.
 -- This migration is additive. It preserves the original Neon bootstrap tables.
+-- IMPORTANT OWNERSHIP BOUNDARY:
+-- Cloudflare Worker + native Edge WAF stay on Cloudflare.
+-- Admin password/login/MFA/session/trusted-device state stays ONLY in Cloudflare D1.
+-- The admin_* / login_attempts / trusted_devices / auth-coupled api_rate_limits
+-- tables below are compatibility-shaped, INACTIVE schema mirrors only. Never
+-- migrate their rows or use them from Worker runtime code.
+-- The regal_security_app role is explicitly denied all privileges on these
+-- auth-shaped mirrors. Only application-WAF/Sentinel data is intended for Neon.
 
 CREATE SCHEMA IF NOT EXISTS security;
 
