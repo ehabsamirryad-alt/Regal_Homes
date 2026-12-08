@@ -16,7 +16,7 @@
 
 1. The staging Worker runs a full published-listings + translations snapshot every five minutes using its existing `*/5 * * * *` Cron trigger.
 2. It sends the snapshot to the `regal-d1-sync` Supabase Edge Function.
-3. The `regal-listing-admin` Edge Function (active version 4) is the server-only Supabase CRUD/media API. It authenticates the same timestamped shared secret; the service key remains server-side. The Worker branch contains gated routing for admin CRUD and public listing reads. The gate remains off until the initial import is verified.
+3. The `regal-listing-admin` Edge Function (active version 5) is the server-only Supabase CRUD/media API. It authenticates the same timestamped shared secret; the service key remains server-side. The Worker branch contains gated routing for admin CRUD and public listing reads. The gate remains off until the initial import is verified.
 4. The sync function authenticates the shared secret and invokes `public.apply_failover_snapshot`, which upserts the snapshot transactionally and removes rows no longer published in D1.
 5. A trigger updates `public.failover_health`. The public read-fallback path uses Supabase only if the last successful snapshot is no more than 36 hours old.
 6. If the mirror has never synced or is stale/unavailable, the Worker fails closed with an unavailable response instead of pretending that an empty mirror is valid.
@@ -32,7 +32,7 @@
 - Supabase `listings`, `listing_translations`, and `listing_assets` currently contain 0 rows; `failover_health.sync_status` is `not_started`.
 - The staging D1 database currently has 0 listings and 0 translations, so it cannot serve as the legacy data source.
 - The production D1 database is currently blocked by the account-wide Free daily row-read limit. The SQL export job for `listings` and `listing_translations` completed earlier, but its signed download could not be retrieved from the available runtime. No legacy production records or photos have been imported yet.
-- The new admin CRUD/media function is deployed and active, and the Worker branch has gated Supabase-primary routes. The Worker integration is not yet deployed or enabled in staging; no admin CRUD end-to-end test has been claimed.
+- The new admin CRUD/media function is deployed and active (version 5). The draft Worker branch now contains gated Supabase-primary CRUD/read routing plus a five-minute, SELECT-only legacy D1 import runner. These Worker changes are not yet deployed to staging; no admin CRUD or migration end-to-end test has been claimed. Before deploying, reconcile source drift: the deployed staging Worker main module is about 432 KB, while the GitHub branch `worker.js` is about 270 KB and omits some existing Sentinel/WAF code. Do not overwrite the deployed Worker with the smaller branch file.
 
 ## Before Production cutover
 
