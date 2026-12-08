@@ -1,0 +1,33 @@
+# Dedicated staging configuration.
+# Never deploy with the repository-root wrangler.toml for staging:
+# that file targets the production Worker and production D1 database.
+name = "regal-homes-security-staging"
+main = "worker.js"
+compatibility_date = "2026-12-04"
+account_id = "42eb84cda28788392a3b38a684fd16cb"
+workers_dev = true
+keep_vars = true
+
+[browser]
+binding = "BROWSER"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "regal-homes-security-staging"
+database_id = "cc08fd81-dbd4-4b4a-9bba-596385788c3d"
+
+[[hyperdrive]]
+binding = "SECURITY_DB"
+id = "6a33899a589d4ded9e682780a2529a1e"
+
+[vars]
+SENTINEL_ACCOUNT_ID = "42eb84cda28788392a3b38a684fd16cb"
+SENTINEL_DATABASE_ID = "cc08fd81-dbd4-4b4a-9bba-596385788c3d"
+SENTINEL_EXPECTED_HOST = "regal-homes-security-staging.regalhomes.workers.dev"
+SENTINEL_SITE_ORIGIN = "https://regal-homes-security-staging.regalhomes.workers.dev"
+SENTINEL_WORKER_NAME = "regal-homes-security-staging"
+SUPABASE_URL = "https://yrfgguzpjpwcexpdgbxf.supabase.co"
+SUPABASE_PUBLISHABLE_KEY = "sb_publishable_E5d_SnfSfa7T5Y38Fzi_Lw_izamFhQy"
+
+[triggers]
+crons = ["*/5 * * * *", "5 22 * * *"]
