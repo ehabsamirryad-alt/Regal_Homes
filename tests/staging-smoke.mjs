@@ -1,16 +1,18 @@
 import { createHmac } from "node:crypto";
 
-// This suite is deliberately pinned to the empty, isolated staging Worker.
-const BASE_URL = (process.env.RH_STAGING_BASE_URL || "https://regal-homes-mfa-staging.regalhomes.workers.dev").replace(/\/$/, "");
-const expectedHost = "regal-homes-mfa-staging.regalhomes.workers.dev";
+// Opt-in only: preview builds must not mutate admin authentication or create accounts.
+if (process.env.RH_STAGING_RUN_SMOKE !== "1") {
+  console.log(JSON.stringify({ status: "skipped", reason: "Set RH_STAGING_RUN_SMOKE=1 to run read-only staging checks; authenticated tests require separate explicit authorization." }));
+  process.exit(0);
+}
+const BASE_URL = (process.env.RH_STAGING_BASE_URL || "https://regal-homes-security-staging.regalhomes.workers.dev").replace(/\/$/, "");
+const expectedHost = "regal-homes-security-staging.regalhomes.workers.dev";
 const target = new URL(BASE_URL);
 if (target.hostname !== expectedHost || target.protocol !== "https:") {
   throw new Error("Refusing to run staging smoke tests outside the dedicated HTTPS staging Worker.");
 }
 const adminPassword = process.env.RH_STAGING_ADMIN_PASSWORD;
-if (!adminPassword || adminPassword.length < 24) {
-  throw new Error("Missing strong Preview-only RH_STAGING_ADMIN_PASSWORD.");
-}
+const allowAuthMutations = process.env.RH_STAGING_ALLOW_AUTH_MUTATIONS === "1";
 
 const results = [];
 const sameOrigin = { origin: BASE_URL, "sec-fetch-site": "same-origin", "content-type": "application/json" };
@@ -162,6 +164,22 @@ await check("L5 anonymous MFA enrollment start denied", "/api/admin/mfa/enroll/s
 await check("L5 anonymous MFA enrollment confirmation denied", "/api/admin/mfa/enroll/confirm", { method: "POST", headers: sameOrigin, body: {}, expected: [401] });
 await check("L5 anonymous MFA disable denied", "/api/admin/mfa/disable", { method: "POST", headers: sameOrigin, body: {}, expected: [401] });
 await check("L5 anonymous trusted-device revoke denied", "/api/admin/security/device/revoke", { method: "POST", headers: sameOrigin, body: {}, expected: [401] });
+
+if (!adminPassword || adminPassword.length < 24 || !allowAuthMutations) {
+  const failed = results.filter(result => !result.ok);
+  console.log(JSON.stringify({
+    target: BASE_URL,
+    suite: "REGAL HOMES isolated Worker/Admin runtime",
+    status: failed.length ? "failed" : "partial",
+    checks: results.length,
+    passed: results.length - failed.length,
+    failed: failed.length,
+    authenticatedChecks: "skipped; no owner-approved staging auth mutation flag/password",
+    results
+  }, null, 2));
+  if (failed.length) process.exitCode = 1;
+  process.exit(0);
+}
 
 // Bootstrap a synthetic staging-only admin account once. This password exists only
 // in the Vercel Preview environment and is never copied to production.
