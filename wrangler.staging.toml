@@ -31,4 +31,4 @@ SUPABASE_URL = "https://yrfgguzpjpwcexpdgbxf.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_E5d_SnfSfa7T5Y38Fzi_Lw_izamFhQy"
 
 [triggers]
-crons = ["*/5 * * * *", "5 22 * * *"]
+crons = []
