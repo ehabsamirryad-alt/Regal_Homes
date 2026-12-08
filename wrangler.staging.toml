@@ -4,6 +4,7 @@
 name = "regal-homes-security-staging"
 main = "worker.js"
 compatibility_date = "2026-12-04"
+compatibility_flags = ["nodejs_compat_v2"]
 account_id = "42eb84cda28788392a3b38a684fd16cb"
 workers_dev = true
 keep_vars = true
@@ -13,7 +14,7 @@ binding = "BROWSER"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "regal-homes-security-staging"
+database_name = "regal-homes-isolated-test-clean"
 database_id = "cc08fd81-dbd4-4b4a-9bba-596385788c3d"
 
 [[hyperdrive]]
