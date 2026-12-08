@@ -11,7 +11,7 @@
 - Dedicated restore target: `regal-restore-drill-empty-20261209b` — `a7b29750-4ccf-44e5-854d-c2a16b5d0ac8`
 - The restore target was created as a new D1 database and its initial SQLite catalog query returned only SQLite's internal sequence table. No import has been run.
 - Do not point the runner at the Production D1 UUID. The active Vercel runner is hard-pinned to the Staging UUID and the environment variable `D1_DATABASE_ID` is Preview-only.
-- No Production D1 data or Production Worker deployment was modified during this work.
+- No Production D1 data, schema, index, or listing records were modified. On 2026-12-09, the Production Worker's two Cron triggers were intentionally removed as a temporary pause; see the D1 read-budget incident section below.
 
 ## 2. Verified encrypted backup
 
@@ -139,8 +139,22 @@ D1 Insights (analytics API, not a D1 SQL scan) was used to attribute usage for 2
 - This is consistent with repeated large/full scans on the filtered columns and is a significant read-amplification issue. It could consume a Free-tier allowance if the account is on Workers Free, but the analytics figure alone does not prove plan tier or explain the separate `7500` error.
 - Staging D1 usage in the same window was only 1,371 rows read. The restore target showed two rows read by its one catalog check.
 - D1 Insights AI is disabled (`ai_enabled=false`). A later sample from 2026-12-08 22:00 UTC to the inspection time showed only 249 Production rows read across 77 queries; the high-read UPDATE was not among the recent top queries. This suggests the earlier burst may have subsided, but it does not guarantee the next backup window.
-- On Workers Free, the daily read/write limits are account-wide; repeated Production scans could prevent Staging backup and restore operations even when Staging itself uses very few rows. The account's plan tier was not verified here.
-- A candidate index on `waf_intel_indicators(indicator_type, indicator_value)` is documented separately in `docs/D1_READ_BUDGET_REMEDIATION.md`. It has **not** been applied. The deployed Worker source, existing index inventory, and query plan must be reviewed first.
-- No Production SQL, index, Worker code, schedule, or data was modified during this investigation.
+- On Workers Free, the daily read/write limits are account-wide; repeated Production scans could prevent Staging backup and restore operations even when Staging itself uses very few rows. The full `7500` message explicitly identifies the Free-tier daily row-read limit as exhausted.
+- Production Worker version 299 changed the hot CVE indicator update to exact `indicator_id` lookups; version 300 gated one-time audit/report work; version 301 moved the daily WAF sync to 00:15 UTC. The exact-key change is deployed but has not yet passed a controlled post-fix NVD sync acceptance test.
+- On 2026-12-09, `zone_waf_config.enabled` was confirmed as `0` (`mode='monitor'`), and both Production `www` Cron triggers (`15 0 * * *` and `*/5 * * * *`) were removed. A schedule readback confirmed `schedules: []`.
+- This pauses scheduled WAF intelligence sync, periodic WAF audit/report processing, and Sentinel firewall maintenance/automatic blocks. Admin login, MFA, session checks, CSRF, request rate limiting, and normal site handling remain enabled.
+- No Production D1 data, schema, index, or listing records were modified. The only Production change in this pause was removal of the two Cron triggers.
 
 See [D1_READ_BUDGET_REMEDIATION.md](D1_READ_BUDGET_REMEDIATION.md) for the incident evidence and staging-safe remediation plan.
+
+
+## 9. Temporary Production WAF/automation pause — 2026-12-09
+
+- The Production Worker is `www`, bound to Production D1 `regal-homes-listings`.
+- Production `zone_waf_config` was read successfully and returned `enabled=0`, `mode='monitor'`; the global application WAF was already disabled.
+- Before the pause, Worker `www` had Cron triggers `15 0 * * *` (daily WAF intelligence sync) and `*/5 * * * *` (one-time WAF audit/report flag checks plus Sentinel firewall maintenance).
+- Both schedules were removed using the Cloudflare Worker Schedules API. A subsequent GET readback returned `schedules: []`.
+- This pauses scheduled WAF/CVE intelligence, WAF audit/report automation, and Sentinel scheduled firewall cleanup/automatic blocking.
+- Baseline request security was deliberately preserved: admin authentication, MFA, session validation, CSRF, and request rate limiting were not disabled.
+- Production D1 data, schema, indexes, and listings were not modified. The only Production change was removing those two Cron triggers.
+- Do not restore any WAF/Sentinel cron trigger until the exact-key update, conditional/no-op write optimizations, isolated performance tests, and explicit owner approval are complete.
