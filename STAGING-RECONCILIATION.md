@@ -87,3 +87,26 @@ No production Worker, production D1, admin credentials, MFA enrollment/configura
 - Staging Worker regal-homes-security-staging currently has cron schedules every 5 minutes and daily at 22:05 UTC.
 - The every-minute/every-five-minute handlers run security monitoring/maintenance and, in the repair branch, optional staging WAF synthetic tests. There is no explicit pause/maintenance toggle in the inspected Worker admin UI/source.
 - Do not disable production or staging schedules without confirming the intended target and accepting the temporary loss of scheduled security monitoring. D1 reads are currently blocked by the free-tier daily row-read limit until midnight UTC (02:00 Cairo); no further D1 reads should be attempted before reset.
+
+
+## Fresh readiness checks (2026-12-08 14:32 UTC)
+
+- The latest PR head `789d0458ef1ae13d534588f408fe365b512cbec1` has a Vercel Preview deployment in READY state: `dpl_7YnudXDtLbaohf4KFaKq7Jn6uw2z`. This is a static presentation preview, not a Worker runtime deployment.
+- The Vercel build ran syntax checks, 65/65 static security checks, 34/34 unit tests, and Chromium browser simulations at 390x844 and 1440x900. Both browser simulations passed navigation checks and reported zero inline styles/style blocks and no horizontal overflow. The opt-in live Staging smoke test was explicitly skipped; no live API, authentication, Hyperdrive, or Supabase HTTP E2E was exercised by that build.
+- GitHub combined status for the same commit reports Vercel success. No GitHub Actions workflow run was available for this commit.
+- Fresh Neon app-role query succeeded at 2026-12-08 14:31 UTC as `regal_security_app` against `neondb`. The Neon database currently has 46 tables in schema `security`; the nine-rule WAF baseline is present and the staging config is enabled in monitor mode. No WAF events or migration manifest rows exist yet.
+- Rechecked least privilege: all four table privileges (SELECT/INSERT/UPDATE/DELETE) are false for each of the 11 authentication-shaped tables in Neon. All four privileges are true for the 13 required WAF/Sentinel application tables, including the staging test-control table.
+- Supabase was rechecked at 2026-12-08 14:31 UTC: project ACTIVE_HEALTHY, security/performance/health issue checks complete with no warning-or-higher issues returned, both Edge Functions ACTIVE (regal-listing-admin v5, regal-d1-sync v2), and the database is reachable. Listings/translations/assets counts remain 0/0/0.
+- Cloudflare Staging settings confirm D1 binding `DB` targets the isolated Staging D1 and Hyperdrive binding `SECURITY_DB` targets config `regal-security-intel-staging`; Hyperdrive caching is disabled. The deployed Staging Worker's current settings report an empty `compatibility_flags` array, while the repair branch's `wrangler.staging.toml` requests `nodejs_compat_v2`. This config/runtime difference must be reconciled and validated in a controlled Staging deployment before relying on the Postgres.js adapter.
+- A live Worker-originated SQL query through Hyperdrive is still NOT proven. Direct Neon connectivity and Cloudflare binding metadata do not establish Worker-to-Neon connectivity. The adapter in this PR has not yet been deployed to Staging, so no claim of runtime success is made.
+- Production D1 daily read quota remains exhausted. No further production D1 reads or historical exports were attempted. The Zone WAF production enabled flag was updated to 0 with Cloudflare reporting one changed row; read-after-write confirmation was blocked by the same D1 quota.
+- No production Worker deployment, production authentication/MFA/session changes, production schedule changes, or production data migration were performed.
+
+## Remaining hard blockers before migration readiness
+
+1. Reconcile the deployed Staging compatibility flags with `wrangler.staging.toml` and validate the actual Postgres.js/Hyperdrive runtime path using a staging-only deployment.
+2. Run authenticated Staging login/session/MFA/status/logout regression tests with owner-managed credentials, without changing owner credentials or MFA/session state.
+3. Run authenticated WAF API and synthetic tests, scheduled-job checks, failure injection, and rollback in Staging.
+4. Run Cloudflare Worker-to-Supabase Edge Function HTTP E2E for listing CRUD and D1-to-Supabase failover using the Staging secret, then verify cleanup and logs.
+5. When D1 quota resets, inspect/export only approved Staging WAF/Sentinel history if needed. Never migrate authentication/MFA/session/trusted-device data to Neon.
+6. Complete a final source review and deployment review. Keep PR #79 draft and unmerged until every hard blocker passes.
