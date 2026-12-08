@@ -154,3 +154,28 @@ Consequences:
 - Sentinel bridge/audit integrations cannot be considered operational while their bindings are placeholders.
 - Do not copy any production secret into Staging. Generate isolated Staging-only credentials, coordinate the Supabase sync hash for the Staging sync secret, and verify each with redacted HTTP checks.
 - No D1 reads were performed during this review; the exhausted D1 quota remains untouched.
+
+
+## Additional no-D1-read validation — 2026-12-08 15:20 UTC
+
+### Passed
+- D1 metadata-only inspection (no SQL query and no row reads): Production D1 `regal-homes-listings` reports 39 tables and ~78.8 MB; isolated Staging D1 `regal-homes-isolated-test-clean` reports 39 tables and ~0.8 MB. These are metadata values only, not a data export or row scan.
+- Neon role isolation rechecked directly:
+  - `regal_security_app` has SELECT/INSERT/UPDATE/DELETE = false on all 11 auth/MFA/session/trusted-device tables.
+  - It has SELECT/INSERT/UPDATE/DELETE = true on all 13 intended WAF/Sentinel application tables.
+- Neon DML rollback probe succeeded as the restricted app role: inserted a synthetic WAF event, observed it inside the transaction, rolled back, and verified zero matching rows remained.
+- Supabase project is ACTIVE_HEALTHY; current inventory remains 0 listings, 0 translations, 0 assets.
+- Supabase RLS/grants rechecked: public listing/translation/assets read policies are limited to published listings; anon/authenticated cannot INSERT/UPDATE/DELETE listings; private failover state/runs and sync-auth are not readable by anon; failover RPC EXECUTE is service_role-only.
+- Both Supabase Edge Functions are ACTIVE: `regal-listing-admin` v6 and `regal-d1-sync` v2.
+- Vercel Preview for commit `4bb7c0c6e4aef8567710c54d31cab7d694f73617` is READY. 40/40 unit tests passed, 65/65 static checks passed, Chromium desktop 1440x900 and mobile 390x844 passed, and zero horizontal overflow was reported.
+
+### Still not proven / blocked
+- Vercel's staging-smoke gate explicitly skipped live Cloudflare checks because `RH_STAGING_RUN_SMOKE` was not enabled. This preview is static presentation only and does not emulate Worker APIs.
+- No function_edge_logs invocations are present in the latest 24-hour log query. Supabase Edge Function deployments are active, but Worker-to-Supabase HTTP E2E has not been exercised.
+- Current Staging Worker settings still list `MFA_ENCRYPTION_KEY`, `CLOUDFLARE_AUDIT_TOKEN`, `RESEND_API_KEY`, and `SENTINEL_BRIDGE_SECRET` as plain-text bindings; their values were not read. These require proper Staging-only secret provisioning. Do not rotate MFA encryption until isolated Staging MFA state is inspected after D1 quota reset.
+- Worker-to-Hyperdrive runtime SQL, authenticated admin/session/MFA E2E, WAF runtime synthetic tests, Cron invocation and failure-injection/rollback through the live Worker remain unrun.
+
+### D1 export safety note
+Cloudflare provides a D1 SQL export API, which is separate from issuing SELECT queries. However, Cloudflare explicitly warns that an in-progress export makes the D1 database unavailable to serve queries until completion. Therefore no production D1 export was started while the site may be serving traffic. Metadata inspection above does not transfer or read table contents. Revisit a full backup/export only in a planned maintenance window, or use an approved backup path that does not interrupt the production database.
+
+No D1 SQL reads were issued during this validation round.
