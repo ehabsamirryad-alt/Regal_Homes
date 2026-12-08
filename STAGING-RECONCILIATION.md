@@ -62,3 +62,28 @@ The GitHub branch contains Supabase listing-admin/failover code paths (including
 7. Keep PR #79 draft and do not deploy it until the above checks pass.
 
 No production Worker, production D1, admin credentials, MFA enrollment/configuration, admin sessions, or Cloudflare native edge WAF/DDoS controls were changed by this reconciliation.
+
+## Supabase staging verification (2026-12-08)
+
+- Supabase project regal-homes-failover is ACTIVE_HEALTHY, Postgres 17.12.
+- Edge Function regal-listing-admin is ACTIVE v5 and regal-d1-sync is ACTIVE v2. Both use verify_jwt=false but implement timestamped shared-secret validation in code before privileged operations.
+- Cloudflare Staging contains the SUPABASE_SYNC_SECRET secret binding; its value is intentionally not exposed. Supabase failover_sync_auth row is enabled and has a 64-character SHA-256 hash configured.
+- Direct SQL smoke test on the empty Staging Supabase database completed INSERT, SELECT, UPDATE, translation INSERT/DELETE, and listing DELETE. All temporary records were removed; verification counts were zero.
+- Failover RPC apply_failover_snapshot was executed under SET LOCAL ROLE service_role inside a transaction using one synthetic listing. It returned ok=true and upserted_listings=1. The transaction was rolled back; the synthetic row was not persisted. The failover state remains not_started, and the source_database_id remains the Staging D1 ID.
+- RLS policies were inspected: anon/authenticated can SELECT published listings/translations and published-listing assets; failover state/run/auth tables are service_role-only; failover_health is public read-only; apply_failover_snapshot EXECUTE is service_role-only (not anon/authenticated).
+- Supabase project currently has zero listings, zero translations and zero assets. No real property data was imported or moved.
+- Supabase function_edge_logs returned no invocations in the checked 2026-12-08 00:00–14:30 UTC window. Thus deployed function status and DB/RPC behavior are verified, but an authenticated HTTP E2E invocation through the Cloudflare Worker has not yet been performed.
+
+## Hyperdrive runtime verification status
+
+- Cloudflare Staging Worker has SECURITY_DB bound to Hyperdrive config regal-security-intel-staging (ID 6a33899a589d4ded9e682780a2529a1e).
+- The Hyperdrive config points to the Neon PostgreSQL endpoint ep-small-cloud-bh6b0p3w-pooler.c-10.eu-central-1.aws.neon.tech, database neondb, port 5432, with caching disabled.
+- The Neon app role and schema privileges were independently verified earlier, including WAF/Sentinel DML smoke tests with all temporary rows removed.
+- This verifies binding/configuration and Neon-side SQL access, but not a live SQL query initiated by the Cloudflare Worker through Hyperdrive. That runtime proof remains a deployment/test gate; do not label it passed until the Worker itself executes a query and the result is observed.
+
+## Scheduled background work and pause safety
+
+- Production Worker www currently has cron schedules every minute and daily at 22:05 UTC.
+- Staging Worker regal-homes-security-staging currently has cron schedules every 5 minutes and daily at 22:05 UTC.
+- The every-minute/every-five-minute handlers run security monitoring/maintenance and, in the repair branch, optional staging WAF synthetic tests. There is no explicit pause/maintenance toggle in the inspected Worker admin UI/source.
+- Do not disable production or staging schedules without confirming the intended target and accepting the temporary loss of scheduled security monitoring. D1 reads are currently blocked by the free-tier daily row-read limit until midnight UTC (02:00 Cairo); no further D1 reads should be attempted before reset.
