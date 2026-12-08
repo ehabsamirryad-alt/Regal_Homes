@@ -19,7 +19,7 @@ function parsePhotos(value: unknown): string[] {
 function cleanListing(v: any) {
   const title = String(v?.title || "").trim(), location = String(v?.location || "").trim();
   if (!title || title.length > 240 || !location || location.length > 160) throw new Error("invalid_title_or_location");
-  const status = v.status === "draft" ? "draft" : "published";
+  const status = String(v.status || "published").slice(0, 30);
   return {
     title, description: String(v.description || "").slice(0, 12000),
     deal_type: String(v.deal_type || "بيع").slice(0, 40),
@@ -93,6 +93,22 @@ Deno.serve(async (req: Request) => {
       return urls.slice(0, 4);
     };
 
+    if (req.method === "GET" && action === "migration_status") {
+      const { body } = await rest("/rest/v1/legacy_migration_status?id=eq.1&select=*");
+      return json({ ok: true, migration: body?.[0] || null });
+    }
+
+    if (req.method === "POST" && action === "finalize_import") {
+      const sourceId = String(payload.source_database_id || ""), checksum = String(payload.checksum || "");
+      const listingCount = Number(payload.listing_count), translationCount = Number(payload.translation_count);
+      if (!/^[0-9a-f-]{36}$/i.test(sourceId) || !/^[0-9a-f]{64}$/i.test(checksum) || !Number.isInteger(listingCount) || listingCount < 0 || !Number.isInteger(translationCount) || translationCount < 0)
+        return json({ ok: false, error: "invalid_migration_manifest" }, 400);
+      const now = new Date().toISOString();
+      await rest("/rest/v1/legacy_migration_status?on_conflict=id", { method: "POST", headers: { "content-type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ id: 1, source_database_id: sourceId, checksum, status: "completed", listing_count: listingCount, translation_count: translationCount, completed_at: now, updated_at: now }) });
+      await rest("/rest/v1/failover_health?id=eq.1", { method: "PATCH", headers: { "content-type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify({ sync_status: "healthy", last_success_at: now, last_row_count: listingCount, updated_at: now }) });
+      return json({ ok: true, status: "completed", listing_count: listingCount, translation_count: translationCount });
+    }
+
     if (req.method === "GET" && action === "list") {
       const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit")) || 25));
       const offset = Math.max(0, Math.min(10000, Number(url.searchParams.get("offset")) || 0));
@@ -156,7 +172,7 @@ Deno.serve(async (req: Request) => {
       }
       if (translations.length) {
         const cleanTranslations = translations.map((t: any) => {
-          if (!t.listing_id || !["ar","en"].includes(t.target_lang) || !/^[0-9a-f]{64}$/i.test(String(t.source_hash || ""))) throw new Error("invalid_translation");
+          if (!t.listing_id || !(/^[a-z]{2}(?:-[A-Z]{2})?$/.test(String(t.target_lang || ""))) || !/^[0-9a-f]{64}$/i.test(String(t.source_hash || ""))) throw new Error("invalid_translation");
           return { listing_id: String(t.listing_id), target_lang: t.target_lang, source_hash: t.source_hash, title: t.title ?? null, description: t.description ?? null, location: t.location ?? null, address: t.address ?? null, deal_type: t.deal_type ?? null, property_type: t.property_type ?? null, price_period: t.price_period ?? null, updated_at: String(t.updated_at || new Date().toISOString()) };
         });
         await rest("/rest/v1/listing_translations?on_conflict=listing_id,target_lang,source_hash", { method: "POST", headers: { "content-type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(cleanTranslations) });
