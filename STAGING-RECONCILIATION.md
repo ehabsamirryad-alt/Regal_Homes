@@ -110,3 +110,11 @@ No production Worker, production D1, admin credentials, MFA enrollment/configura
 4. Run Cloudflare Worker-to-Supabase Edge Function HTTP E2E for listing CRUD and D1-to-Supabase failover using the Staging secret, then verify cleanup and logs.
 5. When D1 quota resets, inspect/export only approved Staging WAF/Sentinel history if needed. Never migrate authentication/MFA/session/trusted-device data to Neon.
 6. Complete a final source review and deployment review. Keep PR #79 draft and unmerged until every hard blocker passes.
+
+
+## Hyperdrive and Neon least-privilege correction (2026-12-08)
+
+- The Staging Worker compatibility date is 2026-12-04. Cloudflare's current runtime enables Node.js compatibility by default for dates on/after 2026-08-04; an empty deployed `compatibility_flags` array is therefore expected, not a runtime mismatch. The staging Wrangler config no longer pins the redundant legacy `nodejs_compat_v2` flag.
+- Fixed the Postgres.js Hyperdrive client options: removed `prepare: false`. Cloudflare's Hyperdrive guidance explicitly warns against disabling prepared statements with Postgres.js because transaction pooling may intermittently hang or fail otherwise.
+- Re-audited the Neon application role. It had inherited grants on ten legacy/non-allowlisted tables, including the mirrored `security_events` table. Revoked all table privileges on those ten tables and revoked the two unused sequence grants. The role now has DML only on the 25/26 explicit WAF/Sentinel allowlisted tables (26 table allowlist; verify current inventory before runtime deployment) and USAGE only on `zone_waf_events_id_seq`. All eleven auth-shaped tables remain denied and authentication continues to use D1 only.
+- These changes affect the repair branch and Neon grants only. No Production Worker, Production D1, admin password, MFA enrollment, session, trusted device, or property data was changed.
