@@ -179,3 +179,15 @@ Consequences:
 Cloudflare provides a D1 SQL export API, which is separate from issuing SELECT queries. However, Cloudflare explicitly warns that an in-progress export makes the D1 database unavailable to serve queries until completion. Therefore no production D1 export was started while the site may be serving traffic. Metadata inspection above does not transfer or read table contents. Revisit a full backup/export only in a planned maintenance window, or use an approved backup path that does not interrupt the production database.
 
 No D1 SQL reads were issued during this validation round.
+
+
+## Latest branch-head verification — 2026-12-08
+
+- The latest verified Vercel Preview for branch `repair/restore-cloudflare-staging-modules-20261208` is deployment `dpl_3jeACKv1Xu7dhbXyhZ4L45ngvxww`, state READY, built from commit `71bb9249fa79fda8bf0e5fc146b5e7900f6650e8`. Its URL is `https://regalhomes-lu95u0b69-regal-homes.vercel.app`.
+- That build ran the repository's `verify` script: syntax checks completed; static security checks passed 65/65 with no warnings; unit tests passed 34/34 (0 failed, 0 skipped); Chromium desktop 1440×900 and mobile 390×844 simulations passed navigation and reported no horizontal overflow, no inline styles, and no inline style blocks.
+- The staging smoke command ran but explicitly returned `skipped` because `RH_STAGING_RUN_SMOKE=1` was not enabled. Therefore these results do not prove live Cloudflare Worker routes, Hyperdrive SQL, Supabase HTTP, authentication/MFA, cron execution, WAF runtime behavior, or rollback.
+- The Vercel build output explicitly says it deploys a static presentation preview only and does not emulate Cloudflare Worker APIs. It is not a replacement for the Cloudflare Staging Worker and is not evidence that PR code is running on Cloudflare.
+- A fresh Cloudflare Staging settings read confirms the existing `SECURITY_DB` Hyperdrive and isolated `DB` D1 bindings remain configured. It also confirms `MFA_ENCRYPTION_KEY`, `CLOUDFLARE_AUDIT_TOKEN`, `RESEND_API_KEY`, and `SENTINEL_BRIDGE_SECRET` are still plain-text bindings, not operational Secret bindings. Their values were not read. Do not treat these as ready or copy production credentials into Staging.
+- The PR source imports the npm package `postgres` from `neon-security-db.js`. A Cloudflare Worker upload must use a correctly bundled module graph (e.g. a Wrangler/esbuild build) and preserve the Staging-only bindings/configuration. Uploading the raw source modules without bundling the npm dependency is not an acceptable deployment. No deployment was attempted because the available Vercel Preview build is static-only and no verified Wrangler build artifact is available from it.
+- No D1 SQL reads were performed in this verification round. No Production Worker, Production D1, production secret, admin password, MFA state, session, or native Cloudflare edge WAF/DDoS setting was changed.
+- PR #79 remains draft and unmerged. Keep it that way until the real Staging deployment and all live E2E gates above pass.
