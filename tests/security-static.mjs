@@ -8,9 +8,9 @@ test("Recovery-code HMAC key is purpose-separated with HKDF",/name: "HKDF"/.test
 test("TOTP verification supports replay-counter rejection",/counter <= lastCounter/.test(mfaSource));
 test("Admin listing routes enforce sessions",/if\(p\.startsWith\("\/api\/admin\/listings"\)\)\s*\{\s*if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
 test("Admin security read enforces session",/if\(p==="\/api\/admin\/security"&&m==="GET"\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
-test("Cloudflare AI is disabled in the Worker and Wrangler configuration",!/env\.AI|AI\.run|runSecurityAI|\/api\/admin\/security\/review/.test(s)&&! /^\s*\[ai\]/m.test(wranglerSource)&&!/binding\s*=\s*["']AI/.test(wranglerSource));
+test("Cloudflare AI is disabled in the Worker and Wrangler configuration",!/env\.AI|AI\.run|@cf\//.test(s+translationSource)&&! /^\s*\[ai\]/m.test(wranglerSource)&&!/binding\s*=\s*["']AI/.test(wranglerSource));
 test("Bilingual listing translation uses the local glossary without an AI dependency",translationSource.includes("GLOSSARY_AR")&&translationSource.includes("GLOSSARY_EN")&&translationSource.includes("detectTextLanguage")&&!/env\.AI|AI\.run|@cf\//.test(s+translationSource));
-test("Listing translations use Supabase with source-hash versioning and retry cooldown",s.includes("/rest/v1/listing_translations")&&s.includes("bilingual-v2:")&&s.includes("translation_retry_")&&s.includes('["ar","en"]'));
+test("Listing translations use Supabase source-hash versioning and bounded retry backoff",s.includes("/rest/v1/listing_translations")&&s.includes("bilingual-v2:")&&s.includes("translation_rate_limited")&&s.includes("retry-after")&&s.includes('engine:"local_glossary"'));
 test("Trusted device revocation enforces session",/if\(p==="\/api\/admin\/security\/device\/revoke"&&m==="POST"\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
 test("Mutations require same-origin JSON",/if\(mutation\)\{const origin=request\.headers\.get\("Origin"\)[\s\S]{0,400}origin!==u\.origin/.test(s));
 test("Session cookie flags are secure",/rh_session="\+t\+"; HttpOnly; Secure; SameSite=Strict/.test(s));
@@ -52,7 +52,7 @@ function extractAssignedJsonString(source,name){
 const pageHtml=extractAssignedJsonString(s,"PAGE"),adminHtml=extractAssignedJsonString(s,"ADMIN");
 test("Homepage and admin contain no inline style tags or attributes",!/<style\b/i.test(pageHtml+adminHtml)&&!/\sstyle\s*=/i.test(pageHtml+adminHtml));
 test("Homepage and admin preserve class-based dynamic UI styling",pageHtml.includes("is-filtered-out")&&adminHtml.includes("security-grid-stats")&&adminHtml.includes("is-active")&&stylesSource.includes(".property.is-filtered-out")&&stylesSource.includes(".security-grid-stats"));
-const cssomAssignments=[...s.matchAll(/\.style\.(?:cssText|display|marginTop|opacity|outline|outlineOffset|overflowWrap)\s*=\s*([^;\n]+)/g)].map(x=>x[1].trim());
+const cssomAssignments=[...s.matchAll(/\.style\.(?:cssText|display|marginTop|opacity|outline|outlineOffset|overflowWrap)\s*=\s*([^;\n]+)/g)].map(x=>x[1].trim().replace(/\\(["'])/g,"$1"));
 test("Dynamic CSSOM style writes use fixed literal values",cssomAssignments.length>0&&cssomAssignments.every(v=>/^(?:["'][^"']*["'])$/.test(v)));
 test("Separate public and admin stylesheets are available",/public:/.test(stylesSource)&&/admin:/.test(stylesSource));
 test("Admin login requires MFA challenge before creating a session when MFA is enabled",s.includes("mfaRequired:true")&&s.indexOf("mfaRequired:true")<s.indexOf('loginStage="trusted_device"')&&s.includes("rh_mfa_challenge="));
@@ -63,7 +63,7 @@ test("MFA secrets are encrypted at rest and fail closed without the encryption k
 test("MFA enrollment is staged and expires before activation",s.includes("admin_mfa_enrollments")&&s.includes("now+600000")&&s.includes("mfa_enabled"));
 test("MFA enrollment and disable require password re-authentication",s.includes("setupBody.password")&&s.includes("b.password")&&s.includes("mfaSetupPassword")&&s.includes("mfaDisablePassword"));
 test("Enabling or disabling MFA invalidates all pre-change admin sessions",/await revokeAllAdminSessions\(\)/.test(s)&&s.indexOf("await revokeAllAdminSessions()",s.indexOf('if(p==="/api/admin/mfa/enroll/confirm"'))>0&&s.indexOf("await revokeAllAdminSessions()",s.indexOf('if(p==="/api/admin/mfa/disable"'))>0);
-test("MFA changes revoke every admin session, including the current one",/const revokeAllAdminSessions=async\(\)=>\{await env\.DB\.prepare\("DELETE FROM admin_sessions"\)\.run\(\);return true\}/.test(s)&&/await revokeAllAdminSessions\(\)/.test(s));
+test("MFA changes revoke every admin session, including the current one",/const revokeAllAdminSessions=async\(\)=>\{await neonEnv\.DB\.prepare\("DELETE FROM admin_sessions"\)\.run\(\);return true\}/.test(s)&&/await revokeAllAdminSessions\(\)/.test(s));
 test("Admin session validation rejects sessions without a second factor while MFA is enabled",/COALESCE\(m\.enabled,0\)=0 OR s\.mfa_verified=1/.test(s)&&/mfa_verified,device_token_hash\) VALUES\(\?,\?,0,\?\)/.test(s)&&/mfa_verified,device_token_hash\) VALUES\(\?,\?,1,\?\)/.test(s));
 test("Session validation fails closed if MFA session schema is unavailable",/const session=async\(\)=>[\s\S]*?catch\(e\)\{return false\}/.test(s));
 test("MFA challenge is rate limited and capped at five attempts",s.includes('rateLimit("mfa-verify:"+ip,5,300000)')&&s.includes("attempts>=5"));
