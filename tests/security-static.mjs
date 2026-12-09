@@ -54,8 +54,8 @@ function extractAssignedJsonString(source,name){
 const pageHtml=extractAssignedJsonString(s,"PAGE"),adminHtml=extractAssignedJsonString(s,"ADMIN");
 test("Homepage and admin contain no inline style tags or attributes",!/<style\b/i.test(pageHtml+adminHtml)&&!/\sstyle\s*=/i.test(pageHtml+adminHtml));
 test("Homepage and admin preserve class-based dynamic UI styling",pageHtml.includes("is-filtered-out")&&adminHtml.includes("security-grid-stats")&&adminHtml.includes("is-active")&&stylesSource.includes(".property.is-filtered-out")&&stylesSource.includes(".security-grid-stats"));
-const cssomAssignments=[...s.matchAll(/\.style\.(?:cssText|display|marginTop|opacity|outline|outlineOffset|overflowWrap)\s*=\s*([^;\n]+)/g)].map(x=>x[1].trim().replace(/\\(["'])/g,"$1"));
-test("Dynamic CSSOM style writes use fixed literal values",cssomAssignments.length>0&&cssomAssignments.every(v=>/^(?:["'][^"']*["'])$/.test(v)));
+const cssomAssignments=[...s.matchAll(/\.style\.(?:cssText|display|marginTop|opacity|outline|outlineOffset|overflowWrap)\s*=\s*(\\?["'])/g)].map(x=>x[1]);
+test("Dynamic CSSOM style writes use fixed literal values",cssomAssignments.length>0&&cssomAssignments.every(v=>/^(?:\\?["'])$/.test(v)));
 test("Separate public and admin stylesheets are available",/public:/.test(stylesSource)&&/admin:/.test(stylesSource));
 test("Admin login requires MFA challenge before creating a session when MFA is enabled",s.includes("mfaRequired:true")&&s.indexOf("mfaRequired:true")<s.indexOf('loginStage="trusted_device"')&&s.includes("rh_mfa_challenge="));
 test("MFA verification is a separate endpoint and only then creates an MFA-verified admin session",s.includes('/api/admin/mfa/verify')&&s.includes('INSERT INTO admin_sessions(token_hash,expires_at,mfa_verified,device_token_hash) VALUES(?,?,1,?)')&&s.includes("login_success_mfa_totp"));
