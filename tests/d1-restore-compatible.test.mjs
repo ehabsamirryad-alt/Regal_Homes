@@ -4,7 +4,7 @@ import { transformSqlDump } from "../scripts/d1-restore-compatible.mjs";
 
 test("small D1 dumps remain byte-for-byte unchanged", () => {
   const sql = 'CREATE TABLE "t" ("id" TEXT PRIMARY KEY,"payload" TEXT);\nINSERT INTO "t" ("id","payload") VALUES (\'one\',\'small\');\n';
-  const result = transformSqlDump(sql);
+  const result = transformSqlDump(sql, { maxStatementChars: 1000 });
   assert.equal(result.sql, sql);
   assert.equal(result.stats.changedStatements, 0);
 });
