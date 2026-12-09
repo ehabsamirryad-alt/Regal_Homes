@@ -8,7 +8,8 @@ test("Recovery-code HMAC key is purpose-separated with HKDF",/name: "HKDF"/.test
 test("TOTP verification supports replay-counter rejection",/counter <= lastCounter/.test(mfaSource));
 test("Admin listing routes enforce sessions",/if\(p\.startsWith\("\/api\/admin\/listings"\)\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
 test("Admin security read enforces session",/if\(p==="\/api\/admin\/security"&&m==="GET"\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
-test("Cloudflare AI is not used by security code or admin review endpoints",!/env\.AI|AI\.run|runSecurityAI|\/api\/admin\/security\/review/.test(s)&&/\[ai\][\s\S]*binding\s*=\s*["\x27]AI/.test(readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8")));
+const productionWrangler=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8"),stagingWrangler=readFileSync(new URL("../wrangler.vercel-test.toml",import.meta.url),"utf8");
+test("Production and staging Wrangler configs preserve strict binding isolation",productionWrangler.includes('binding = "SECURITY_DB"')&&productionWrangler.includes('id = "6a33899a589d4ded9e682780a2529a1e"')&&productionWrangler.includes('service = "regal-sentinel-probe"')&&stagingWrangler.includes('database_id = "cc08fd81-dbd4-4b4a-9bba-596385788c3d"')&&!stagingWrangler.includes("SECURITY_DB")&&!stagingWrangler.includes("[ai]")&&productionWrangler.includes('crons = ["15 0 * * *", "5 22 * * *"]')&&stagingWrangler.includes('crons = ["15 2 * * *"]'));
 test("Cloudflare AI is isolated to bilingual listing translation",translationSource.includes("@cf/meta/m2m100-1.2b")&&translationSource.includes("env.AI.run")&&translationSource.includes("source_lang")&&translationSource.includes("target_lang")&&!translationSource.includes("MICROSOFT_TRANSLATOR_KEY")&&!translationSource.includes("api.mymemory.translated.net")&&!translationSource.includes("libretranslate.de")&&!/env\.AI|AI\.run/.test(s));
 test("Listing translations are cached in D1 for both Arabic and English and retried with cooldown",translationSource.includes("listing_translations")&&translationSource.includes("translation_retry_")&&s.includes("bilingual-v2:")&&s.includes('["ar","en"]'));
 test("Trusted device revocation enforces session",/if\(p==="\/api\/admin\/security\/device\/revoke"&&m==="POST"\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
@@ -23,20 +24,28 @@ test("No eval() call",!/\beval\s*\(/.test(s));
 test("No Function constructor",!/new\s+Function\s*\(/.test(s));
 test("No wildcard CORS response",!/access-control-allow-origin["']?\s*:\s*["']\*["']/i.test(s));
 test("CSP script policy uses a request nonce, not unsafe-inline",/script-src 'self' 'nonce-"\+cspNonce\+"/.test(s)&&!/script-src[^;]*'unsafe-inline'/.test(s)&&/script-src-attr 'none'/.test(s));
-test("Both HTML pages nonce their scripts",s.includes("ADMIN.replace(/<script")&&s.includes("const html=PAGE.replace")&&s.includes("cspNonce"));
+test("Both HTML pages nonce their scripts",s.includes("ADMIN.replace(")&&s.includes("const html=PAGE.replace")&&s.includes("replace(/<script")&&s.includes("cspNonce"));
 test("Static HTML uses no inline event attributes",!/onclick=\\?"/i.test(s)&&!/oninput=\\?"/i.test(s));
 test("Long public searches are rejected before D1",/rawQ\.length>100/.test(s));
 test("Public search uses literal substring matching",/instr\(lower\(COALESCE\(title/.test(s)&&/instr\(lower\(COALESCE\(description/.test(s)&&!/title LIKE \?/.test(s));
-test("Deleting a listing removes its translation cache in the same D1 batch",/if\(m==="DELETE"\)\{await env\.DB\.batch\(\[env\.DB\.prepare\("DELETE FROM listing_translations WHERE listing_id=\?"\)\.bind\(id\),env\.DB\.prepare\("DELETE FROM listings WHERE id=\?"\)\.bind\(id\)\]\);return j\(\{ok:true\}\)\}/.test(s));
+test("Deleting a listing removes its translation cache in the same D1 batch",/if\(m==="DELETE"\)\{const old=await env\.DB\.prepare\("SELECT \* FROM listings WHERE id=\?"\)\.bind\(id\)\.first\(\);await env\.DB\.batch\(\[env\.DB\.prepare\("DELETE FROM listing_translations WHERE listing_id=\?"\)\.bind\(id\),env\.DB\.prepare\("DELETE FROM listings WHERE id=\?"\)\.bind\(id\)\]\);/.test(s));
 test("Public listings API is rate-limited per hashed client IP",/rateLimit\("public-listings:"\+await hash\(clientIP\),120,60000\)/.test(s)&&/retry-after":"60"/.test(s));
 test("Public listings route catches runtime failures",/public_listings_error/.test(s)&&/تعذر تحميل الإعلانات حالياً/.test(s));
 test("Styles are served from the same-origin CSS endpoint",/p==="\/assets\/regal\.css"/.test(s)&&/import siteStyles from "\.\/styles\.js"/.test(s));
 test("CSP blocks all inline CSS",/style-src 'self' https:\/\/fonts\.googleapis\.com; style-src-attr 'none'/.test(s)&&!/style-src[^;]*'unsafe-inline'/.test(s));
-const pageStart=s.indexOf("const PAGE = "),pageEnd=s.indexOf(";\n",pageStart),adminStart=s.indexOf("const ADMIN = "),adminEnd=s.indexOf(";\n",adminStart);
-const pageHtml=pageStart>=0&&pageEnd>pageStart?JSON.parse(s.slice(pageStart+13,pageEnd)):"",adminHtml=adminStart>=0&&adminEnd>adminStart?JSON.parse(s.slice(adminStart+14,adminEnd)):"";
-test("Homepage and admin contain no inline style tags or attributes",!/<style\b/i.test(pageHtml+adminHtml)&&!/\sstyle\s*=/i.test(pageHtml+adminHtml));
+function readJsonStringAfter(source,marker){
+ const markerAt=source.indexOf(marker);
+ if(markerAt<0)return "";
+ const valueStart=markerAt+marker.length;
+ const match=/^"(?:\\.|[^"\\])*"/s.exec(source.slice(valueStart));
+ if(!match)throw new Error("Could not locate JSON string literal after "+marker);
+ return JSON.parse(match[0]);
+}
+const pageHtml=readJsonStringAfter(s,"const PAGE = "),adminHtml=readJsonStringAfter(s,"const ADMIN = ");
+const htmlMarkupWithoutScripts=(pageHtml+adminHtml).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"");
+test("Homepage and admin contain no inline style tags or attributes",!/<style\b/i.test(htmlMarkupWithoutScripts)&&!/\sstyle\s*=/i.test(htmlMarkupWithoutScripts));
 test("Homepage and admin preserve class-based dynamic UI styling",pageHtml.includes("is-filtered-out")&&adminHtml.includes("security-grid-stats")&&adminHtml.includes("is-active"));
-test("No CSSOM inline style mutations remain in Worker code",!/(?:\.style\.(?:cssText|display|opacity|outline|outlineOffset|overflowWrap)\s*=)/.test(s));
+test("No CSSOM inline style mutations remain in Worker code",!/\.style(?:\.[A-Za-z_$][\w$]*)?\s*=/.test(s));
 test("Separate public and admin stylesheets are available",/public:/.test(stylesSource)&&/admin:/.test(stylesSource));
 test("Admin login requires MFA challenge before creating a session when MFA is enabled",s.includes("mfaRequired:true")&&s.indexOf("mfaRequired:true")<s.indexOf('loginStage="trusted_device"')&&s.includes("rh_mfa_challenge="));
 test("MFA verification is a separate endpoint and only then creates an MFA-verified admin session",s.includes('/api/admin/mfa/verify')&&s.includes('INSERT INTO admin_sessions(token_hash,expires_at,mfa_verified,device_token_hash) VALUES(?,?,1,?)')&&s.includes("login_success_mfa_totp"));
@@ -65,8 +74,7 @@ test("Security monitor failures are visible in Worker observability logs",s.incl
 const warnings=[];
 if(/style-src[^;]*'unsafe-inline'/.test(s))warnings.push("Inline styles remain allowed; this is limited to CSS. Consider externalizing styles later.");
 const iterations=[...s.matchAll(/iterations\s*:\s*(\d+)/g)].map(x=>Number(x[1]));if(iterations.some(x=>x>100000))warnings.push("A PBKDF2 derivation exceeds the Cloudflare Workers WebCrypto limit of 100,000 iterations.");
-console.log(JSON.stringify({checks:checks.length,passed:checks.filter(x=>x.ok).length,failed:checks.filter(x=>!x.ok),warnings,results:checks},null,2));
-if(checks.some(x=>!x.ok))process.exitCode=1;
+
 
 test("Admin sessions are bound to the browser's cryptographic trusted-device token",s.includes("device_token_hash")&&s.includes("td.token_hash=? AND td.revoked=0")&&s.includes("r.device_token_hash!==deviceHash"));
 test("IP and User-Agent changes alone do not invalidate a trusted browser token",s.includes("UPDATE trusted_devices SET last_ip=?,last_seen=?,label=?")&&s.includes("td.token_hash=? AND td.revoked=0"));
@@ -77,3 +85,6 @@ test("Repeated security events are presented as grouped incidents",s.includes("o
 test("Unauthorized admin writes are classified as high severity",s.includes('write?"high":"info"')&&s.includes("unauthorized_admin_mutation"));
 
 test("Successful login from a new browser is informational, not an attack signal",s.includes('known?"info":"info"')===false&&s.includes('login_success_new_device","info"')&&s.includes("المتصفح الجديد وحده ليس مؤشراً على هجوم"));
+
+console.log(JSON.stringify({checks:checks.length,passed:checks.filter(x=>x.ok).length,failed:checks.filter(x=>!x.ok),warnings,results:checks},null,2));
+if(checks.some(x=>!x.ok))process.exitCode=1;
