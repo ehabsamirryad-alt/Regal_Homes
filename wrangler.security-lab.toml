@@ -1,6 +1,7 @@
 name = "regal-homes-security-lab"
 main = "worker.js"
 compatibility_date = "2026-12-04"
+compatibility_flags = ["nodejs_compat"]
 workers_dev = false
 
 [[d1_databases]]
