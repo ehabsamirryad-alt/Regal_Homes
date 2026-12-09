@@ -32,8 +32,15 @@ test("Public listings API is rate-limited per hashed client IP",/rateLimit\("pub
 test("Public listings route catches runtime failures",/public_listings_error/.test(s)&&/تعذر تحميل الإعلانات حالياً/.test(s));
 test("Styles are served from the same-origin CSS endpoint",/p==="\/assets\/regal\.css"/.test(s)&&/import siteStyles from "\.\/styles\.js"/.test(s));
 test("CSP blocks all inline CSS",/style-src 'self' https:\/\/fonts\.googleapis\.com; style-src-attr 'none'/.test(s)&&!/style-src[^;]*'unsafe-inline'/.test(s));
-const pageStart=s.indexOf("const PAGE = "),pageEnd=s.indexOf(";\n",pageStart),adminStart=s.indexOf("const ADMIN = "),adminEnd=s.indexOf(";\n",adminStart);
-const pageHtml=pageStart>=0&&pageEnd>pageStart?JSON.parse(s.slice(pageStart+13,pageEnd)):"",adminHtml=adminStart>=0&&adminEnd>adminStart?JSON.parse(s.slice(adminStart+14,adminEnd)):"";
+function readJsonStringAfter(source,marker){
+ const markerAt=source.indexOf(marker);
+ if(markerAt<0)return "";
+ const valueStart=markerAt+marker.length;
+ const match=/^"(?:\\\\.|[^"\\\\])*"/s.exec(source.slice(valueStart));
+ if(!match)throw new Error("Could not locate JSON string literal after "+marker);
+ return JSON.parse(match[0]);
+}
+const pageHtml=readJsonStringAfter(s,"const PAGE = "),adminHtml=readJsonStringAfter(s,"const ADMIN = ");
 test("Homepage and admin contain no inline style tags or attributes",!/<style\b/i.test(pageHtml+adminHtml)&&!/\sstyle\s*=/i.test(pageHtml+adminHtml));
 test("Homepage and admin preserve class-based dynamic UI styling",pageHtml.includes("is-filtered-out")&&adminHtml.includes("security-grid-stats")&&adminHtml.includes("is-active"));
 test("No CSSOM inline style mutations remain in Worker code",!/(?:\.style\.(?:cssText|display|opacity|outline|outlineOffset|overflowWrap)\s*=)/.test(s));
@@ -65,8 +72,7 @@ test("Security monitor failures are visible in Worker observability logs",s.incl
 const warnings=[];
 if(/style-src[^;]*'unsafe-inline'/.test(s))warnings.push("Inline styles remain allowed; this is limited to CSS. Consider externalizing styles later.");
 const iterations=[...s.matchAll(/iterations\s*:\s*(\d+)/g)].map(x=>Number(x[1]));if(iterations.some(x=>x>100000))warnings.push("A PBKDF2 derivation exceeds the Cloudflare Workers WebCrypto limit of 100,000 iterations.");
-console.log(JSON.stringify({checks:checks.length,passed:checks.filter(x=>x.ok).length,failed:checks.filter(x=>!x.ok),warnings,results:checks},null,2));
-if(checks.some(x=>!x.ok))process.exitCode=1;
+
 
 test("Admin sessions are bound to the browser's cryptographic trusted-device token",s.includes("device_token_hash")&&s.includes("td.token_hash=? AND td.revoked=0")&&s.includes("r.device_token_hash!==deviceHash"));
 test("IP and User-Agent changes alone do not invalidate a trusted browser token",s.includes("UPDATE trusted_devices SET last_ip=?,last_seen=?,label=?")&&s.includes("td.token_hash=? AND td.revoked=0"));
@@ -77,3 +83,6 @@ test("Repeated security events are presented as grouped incidents",s.includes("o
 test("Unauthorized admin writes are classified as high severity",s.includes('write?"high":"info"')&&s.includes("unauthorized_admin_mutation"));
 
 test("Successful login from a new browser is informational, not an attack signal",s.includes('known?"info":"info"')===false&&s.includes('login_success_new_device","info"')&&s.includes("المتصفح الجديد وحده ليس مؤشراً على هجوم"));
+
+console.log(JSON.stringify({checks:checks.length,passed:checks.filter(x=>x.ok).length,failed:checks.filter(x=>!x.ok),warnings,results:checks},null,2));
+if(checks.some(x=>!x.ok))process.exitCode=1;
