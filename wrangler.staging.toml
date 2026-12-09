@@ -19,6 +19,7 @@ database_name = "regal-homes-isolated-test-clean"
 database_id = "cc08fd81-dbd4-4b4a-9bba-596385788c3d"
 
 [vars]
+REGAL_SECURITY_STACK_DISABLED = "1"
 NEON_SECURITY_DISABLED = "1"
 SENTINEL_ACCOUNT_ID = "42eb84cda28788392a3b38a684fd16cb"
 SENTINEL_DATABASE_ID = "cc08fd81-dbd4-4b4a-9bba-596385788c3d"
@@ -28,5 +29,3 @@ SENTINEL_WORKER_NAME = "regal-homes-security-staging"
 SUPABASE_URL = "https://yrfgguzpjpwcexpdgbxf.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_E5d_SnfSfa7T5Y38Fzi_Lw_izamFhQy"
 
-[triggers]
-crons = ["*/5 * * * *"]
