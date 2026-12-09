@@ -1,4 +1,4 @@
-name = "regal-homes-mfa-staging"
+name = "regal-homes-security-staging"
 main = "worker.js"
 compatibility_date = "2026-12-04"
 account_id = "42eb84cda28788392a3b38a684fd16cb"
@@ -7,11 +7,8 @@ keep_vars = true
 
 [[d1_databases]]
 binding = "DB"
-database_name = "regal-homes-mfa-staging"
-database_id = "52d73200-0e06-4215-97b4-cbd913121188"
-
-[ai]
-binding = "AI"
+database_name = "regal-homes-isolated-test-clean"
+database_id = "cc08fd81-dbd4-4b4a-9bba-596385788c3d"
 
 [observability]
 enabled = true
