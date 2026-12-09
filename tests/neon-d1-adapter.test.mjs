@@ -18,8 +18,8 @@ test("qualifies target tables and converts positional parameters", () => {
 
 test("translates SQLite GROUP_CONCAT and scalar MAX to PostgreSQL", () => {
   const result = rewriteNeonSecuritySql("SELECT GROUP_CONCAT(indicator_id), GROUP_CONCAT(DISTINCT source_id), MAX(waf_intel_indicators.confidence,excluded.confidence) FROM waf_intel_indicators");
-  assert.match(result.sql, /STRING_AGG\(CAST\(indicator_id AS TEXT\), ',')/);
-  assert.match(result.sql, /STRING_AGG\(DISTINCT CAST\(source_id AS TEXT\), ',')/);
+  assert.ok(result.sql.includes("STRING_AGG(CAST(indicator_id AS TEXT), ',')"));
+  assert.ok(result.sql.includes("STRING_AGG(DISTINCT CAST(source_id AS TEXT), ',')"));
   assert.match(result.sql, /GREATEST\(waf_intel_indicators\.confidence, EXCLUDED\.confidence\)/);
   assert.match(result.sql, /FROM security\.waf_intel_indicators/);
 });
