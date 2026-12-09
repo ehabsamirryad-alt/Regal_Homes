@@ -41,3 +41,6 @@ export async function verifyPasswordHash(stored, password) {
   const upgradedHash = needsUpgrade ? await createPasswordHash(password, toHex(crypto.getRandomValues(new Uint8Array(32)))) : null;
   return { valid: true, upgradedHash };
 }
+
+
+

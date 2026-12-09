@@ -133,3 +133,6 @@ export async function hashRecoveryCode(code, encryptionKeyBase64) {
   const mac = await crypto.subtle.sign("HMAC", key, encoder.encode(normalized));
   return Array.from(new Uint8Array(mac), b => b.toString(16).padStart(2, "0")).join("");
 }
+
+
+
