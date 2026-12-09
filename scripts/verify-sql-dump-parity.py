@@ -53,7 +53,7 @@ def table_hash(connection, table):
                 separators=(",", ":")
             ).encode("utf-8")
             digest.update(payload)
-            digest.update(b"\\n")
+            digest.update(b"\n")
             count += 1
     return count, digest.hexdigest()
 
