@@ -37,7 +37,7 @@ function quoteSql(value) {
 
 function transformInsert(line, lineNumber, options, stats) {
   if (line.length <= options.maxStatementChars) return line;
-  const match = line.match(/^INSERT INTO "([^"]+)"\\s*\\(([\\s\\S]*?)\\)\\s*VALUES/i);
+  const match = line.match(/^INSERT INTO "([^"]+)"\s*\(([\s\S]*?)\)\s*VALUES/i);
   if (!match) throw new Error("Unexpected oversized SQL statement at line " + lineNumber);
   const table = match[1];
   const columns = splitCsv(match[2]).map(x => x.replace(/^"|"$/g, ""));
@@ -45,7 +45,7 @@ function transformInsert(line, lineNumber, options, stats) {
   const valuesIndex = line.indexOf("VALUES", match[0].length - 6);
   if (valuesIndex < 0) throw new Error("VALUES clause missing at line " + lineNumber);
   let open = valuesIndex + 6;
-  while (/\\s/.test(line[open] || "")) open++;
+  while (/\s/.test(line[open] || "")) open++;
   if (line[open] !== "(") throw new Error("VALUES tuple missing at line " + lineNumber);
 
   let depth = 0, quote = "", close = -1;
@@ -92,7 +92,7 @@ function transformInsert(line, lineNumber, options, stats) {
   const insert = line.slice(0, open + 1) + insertValues.join(",") + line.slice(close);
   stats.changedStatements++;
   stats.maxOutputStatementChars = Math.max(stats.maxOutputStatementChars, insert.length, ...updates.map(x => x.length));
-  return [insert, ...updates].join("\\n");
+  return [insert, ...updates].join("\n");
 }
 
 export function transformSqlDump(input, overrides = {}) {
@@ -109,12 +109,12 @@ export function transformSqlDump(input, overrides = {}) {
     maxInputStatementChars: 0,
     maxOutputStatementChars: 0
   };
-  const lines = input.split("\\n");
+  const lines = input.split("\n");
   const output = lines.map((line, index) => {
     stats.maxInputStatementChars = Math.max(stats.maxInputStatementChars, line.length);
     return transformInsert(line, index + 1, options, stats);
-  }).join("\\n");
-  stats.maxOutputLineChars = Math.max(...output.split("\\n").map(line => line.length));
+  }).join("\n");
+  stats.maxOutputLineChars = Math.max(...output.split("\n").map(line => line.length));
   return { sql: output, stats };
 }
 
