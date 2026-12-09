@@ -24,7 +24,7 @@ service = "regal-sentinel-probe"
 environment = "production"
 
 [triggers]
-crons = ["15 0 * * *", "5 22 * * *"]
+crons = ["15 0 * * *", "5 22 * * *", "*/5 * * * *"]
 
 [observability]
 enabled = true
