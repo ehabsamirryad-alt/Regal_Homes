@@ -4,7 +4,7 @@ export const NEON_SECURITY_TABLES = Object.freeze([
   "security_events","sentinel_admin_change_log","sentinel_backup_status","sentinel_daily_reports",
   "sentinel_firewall_blocks","sentinel_learning_events","sentinel_recommendation_log","sentinel_retention_archive",
   "waf_intel_audit_control","waf_intel_cve_assessments","waf_intel_indicators","waf_intel_schedule_runs",
-  "waf_intel_sources","waf_intel_sync_state","waf_learning_feedback","waf_rule_candidates",
+  "waf_intel_sources","waf_intel_sync_state","waf_learning_feedback","waf_rule_candidates","waf_rule_revisions",
   "waf_site_asset_inventory","waf_update_runs","zone_waf_config","zone_waf_events",
   "zone_waf_rate_limits","zone_waf_rules"
 ]);
