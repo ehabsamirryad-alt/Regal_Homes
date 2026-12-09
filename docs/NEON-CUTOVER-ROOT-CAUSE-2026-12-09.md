@@ -38,7 +38,7 @@ So the earlier Neon migration was a one-time copy, not an ongoing write/read cut
 - Neon migration control was corrected to 311 and 24 rows respectively; two verified migration-manifest records were added with source schema SHA-256 values.
 - Neon `security_events.id` is an identity column; its sequence is positioned at 1626 and the application role has sequence USAGE.
 - 22 of 23 checked WAF/Sentinel table counts now match D1. The sole count difference is `zone_waf_rate_limits`: D1 still has 19 old counters, while Neon has 0 because those counters had expired and Neon retention cleanup removed them. Their D1 window timestamps were about 12 hours old at the time of inspection, far beyond the rule windows.
-- `api_rate_limits` is a mixed table (login/MFA plus public-listings, Sentinel, translation, and WAF prefixes). It must be split by responsibility before moving non-auth buckets; copying it wholesale would move authentication rate-limit state.
+- `api_rate_limits` was mixed (login/MFA plus public-listings, Sentinel, translation, WAF, and admin-UX prefixes). The 47 application buckets were copied into `security.app_api_rate_limits` in Neon and compared field-by-field (47/47 exact); the 4 authentication buckets (`login` and `mfa-verify`) remain in D1. The Worker branch now routes non-auth prefixes to Neon and auth prefixes to D1. The old application rows remain in production D1 until the Worker cutover is deployed; the scheduled maintenance path then removes those stale D1 application buckets.
 - Admin sessions, MFA secrets/challenges/recovery state, trusted devices, and authentication-specific rate limits remain D1 by the approved security boundary. They are deliberately not copied into Neon.
 - Listings and listing translations remain on Supabase; they are not supposed to be moved to Neon.
 
@@ -61,11 +61,20 @@ So the earlier Neon migration was a one-time copy, not an ongoing write/read cut
 - All 23 WAF/Sentinel tables have matching row counts between D1 and Neon (77,593 rows total). The remaining large WAF/Sentinel tables still need full row-by-row checksum verification before claiming universal byte-level Neon parity.
 - The backup/restore workflow is now verified. This does **not** mean the application write/read cutover to Neon is complete.
 
+
+## Application rate-limit split
+
+- Neon table: `security.app_api_rate_limits` (47 rows copied from the live D1 snapshot).
+- D1 table: `api_rate_limits` retains only authentication prefixes by design (`login`, `mfa-verify`, and reserved future auth prefixes).
+- The branch's `apiRateLimitTableForKey` sends all other prefixes (public listings, translation, Sentinel, WAF and admin-UX) to Neon. The Sentinel report aggregates both stores without joining across databases.
+- The Neon adapter's table sweep now successfully reads all 23 WAF/Sentinel/security tables plus `app_api_rate_limits` (77,593 WAF/Sentinel/security rows + 47 app rate-limit buckets).
+- Production D1 still contains the 47 old application buckets until deployment; the staged maintenance cleanup removes them only after the new Worker is live.
+
 ## Required Neon cutover design
 
 1. Keep admin authentication/session/MFA/trusted-device state in D1.
 2. Move application-WAF configuration, rules, intelligence, Sentinel reports, security telemetry, and their read paths to Neon in controlled table-by-table stages.
-3. Split mixed `api_rate_limits` into auth-owned D1 buckets and application/WAF-owned Neon buckets before cutover.
+3. The mixed `api_rate_limits` split is staged: 47 application buckets are in Neon; only auth-owned prefixes remain on D1. Deploy the router, then remove the stale application copies from production D1 after the new Worker is serving traffic.
 4. Do not rely on naive dual writes. Use a transactional outbox or an idempotent Neon-primary write with a durable reconciliation/fallback path so a partial failure cannot silently create divergence.
 5. Stage against a separate Worker, D1 staging database, and Neon staging branch. Test success, Neon outage, retry/replay, duplicate delivery, rate-limit behavior, auth isolation, and exact row reconciliation before changing `www`.
 
