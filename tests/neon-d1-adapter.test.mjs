@@ -34,4 +34,5 @@ test("keeps auth-owned and listing-owned tables on D1", () => {
   assert.equal(isNeonSecuritySql("UPDATE admin_mfa_config SET enabled=? WHERE id=1"), false);
   assert.equal(isNeonSecuritySql("DELETE FROM listing_translations WHERE listing_id=?"), false);
   assert.equal(isNeonSecuritySql("UPDATE zone_waf_rules SET enabled=? WHERE rule_id=?"), true);
+  assert.equal(isNeonSecuritySql("INSERT INTO waf_rule_revisions(revision_id,rule_id,new_config,change_reason,created_at) VALUES(?,?,?,?,?)"), true);
 });
