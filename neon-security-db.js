@@ -122,11 +122,12 @@ async function neonBatch(binding,statements){
 
 export function routeSecurityDatabase(env) {
   if(!env?.DB)return env;
-  const d1=env.DB,binding=env.SECURITY_DB;
+  const d1=env.DB,binding=env.SECURITY_DB,neonDisabled=env.NEON_SECURITY_DISABLED==="1";
+  if(!binding&&!neonDisabled)throw new Error("security_db_binding_unavailable");
   const db={
     prepare(query){
       const route=routeForSql(String(query));
-      return route==="neon"?new NeonStatement(binding,String(query)):d1.prepare(query);
+      return route==="neon"&&!neonDisabled?new NeonStatement(binding,String(query)):d1.prepare(query);
     },
     batch(statements){
       const neon=statements.map(statement=>statement?.[NEON_STATEMENT]===true);
@@ -135,7 +136,7 @@ export function routeSecurityDatabase(env) {
     },
     exec(query){
       const route=routeForSql(String(query));
-      if(route==="d1")return d1.exec(query);
+      if(route==="d1"||neonDisabled)return d1.exec(query);
       return clientFor(binding).unsafe(translateSqliteQuery(qualifySecurityTables(String(query))));
     }
   };
