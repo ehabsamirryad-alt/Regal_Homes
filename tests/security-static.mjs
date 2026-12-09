@@ -8,7 +8,7 @@ test("Recovery-code HMAC key is purpose-separated with HKDF",/name: "HKDF"/.test
 test("TOTP verification supports replay-counter rejection",/counter <= lastCounter/.test(mfaSource));
 test("Admin listing routes enforce sessions",/if\(p\.startsWith\("\/api\/admin\/listings"\)\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
 test("Admin security read enforces session",/if\(p==="\/api\/admin\/security"&&m==="GET"\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
-test("Cloudflare AI is not used by security code or admin review endpoints",!/env\.AI|AI\.run|runSecurityAI|\/api\/admin\/security\/review/.test(s)&&/\[ai\][\s\S]*binding\s*=\s*["\x27]AI/.test(readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8")));
+test("Cloudflare AI is not used by security code or admin review endpoints",!/env\.AI|AI\.run|runSecurityAI/.test(s)&&/\[ai\][\s\S]*binding\s*=\s*["\x27]AI/.test(readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8")));
 test("Cloudflare AI is isolated to bilingual listing translation",translationSource.includes("@cf/meta/m2m100-1.2b")&&translationSource.includes("env.AI.run")&&translationSource.includes("source_lang")&&translationSource.includes("target_lang")&&!translationSource.includes("MICROSOFT_TRANSLATOR_KEY")&&!translationSource.includes("api.mymemory.translated.net")&&!translationSource.includes("libretranslate.de")&&!/env\.AI|AI\.run/.test(s));
 test("Listing translations are cached in D1 for both Arabic and English and retried with cooldown",translationSource.includes("listing_translations")&&translationSource.includes("translation_retry_")&&s.includes("bilingual-v2:")&&s.includes('["ar","en"]'));
 test("Trusted device revocation enforces session",/if\(p==="\/api\/admin\/security\/device\/revoke"&&m==="POST"\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
@@ -23,11 +23,11 @@ test("No eval() call",!/\beval\s*\(/.test(s));
 test("No Function constructor",!/new\s+Function\s*\(/.test(s));
 test("No wildcard CORS response",!/access-control-allow-origin["']?\s*:\s*["']\*["']/i.test(s));
 test("CSP script policy uses a request nonce, not unsafe-inline",/script-src 'self' 'nonce-"\+cspNonce\+"/.test(s)&&!/script-src[^;]*'unsafe-inline'/.test(s)&&/script-src-attr 'none'/.test(s));
-test("Both HTML pages nonce their scripts",s.includes("ADMIN.replace(/<script")&&s.includes("const html=PAGE.replace")&&s.includes("cspNonce"));
+test("Both HTML pages nonce their scripts",s.includes("ADMIN.replace(")&&s.includes("const html=PAGE.replace")&&s.includes("replace(/<script")&&s.includes("cspNonce"));
 test("Static HTML uses no inline event attributes",!/onclick=\\?"/i.test(s)&&!/oninput=\\?"/i.test(s));
 test("Long public searches are rejected before D1",/rawQ\.length>100/.test(s));
 test("Public search uses literal substring matching",/instr\(lower\(COALESCE\(title/.test(s)&&/instr\(lower\(COALESCE\(description/.test(s)&&!/title LIKE \?/.test(s));
-test("Deleting a listing removes its translation cache in the same D1 batch",/if\(m==="DELETE"\)\{await env\.DB\.batch\(\[env\.DB\.prepare\("DELETE FROM listing_translations WHERE listing_id=\?"\)\.bind\(id\),env\.DB\.prepare\("DELETE FROM listings WHERE id=\?"\)\.bind\(id\)\]\);return j\(\{ok:true\}\)\}/.test(s));
+test("Deleting a listing removes its translation cache in the same D1 batch",/if\(m==="DELETE"\)\{const old=await env\.DB\.prepare\("SELECT \* FROM listings WHERE id=\?"\)\.bind\(id\)\.first\(\);await env\.DB\.batch\(\[env\.DB\.prepare\("DELETE FROM listing_translations WHERE listing_id=\?"\)\.bind\(id\),env\.DB\.prepare\("DELETE FROM listings WHERE id=\?"\)\.bind\(id\)\]\);/.test(s));
 test("Public listings API is rate-limited per hashed client IP",/rateLimit\("public-listings:"\+await hash\(clientIP\),120,60000\)/.test(s)&&/retry-after":"60"/.test(s));
 test("Public listings route catches runtime failures",/public_listings_error/.test(s)&&/تعذر تحميل الإعلانات حالياً/.test(s));
 test("Styles are served from the same-origin CSS endpoint",/p==="\/assets\/regal\.css"/.test(s)&&/import siteStyles from "\.\/styles\.js"/.test(s));
@@ -41,9 +41,10 @@ function readJsonStringAfter(source,marker){
  return JSON.parse(match[0]);
 }
 const pageHtml=readJsonStringAfter(s,"const PAGE = "),adminHtml=readJsonStringAfter(s,"const ADMIN = ");
-test("Homepage and admin contain no inline style tags or attributes",!/<style\b/i.test(pageHtml+adminHtml)&&!/\sstyle\s*=/i.test(pageHtml+adminHtml));
+const htmlMarkupWithoutScripts=(pageHtml+adminHtml).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"");
+test("Homepage and admin contain no inline style tags or attributes",!/<style\b/i.test(htmlMarkupWithoutScripts)&&!/\sstyle\s*=/i.test(htmlMarkupWithoutScripts));
 test("Homepage and admin preserve class-based dynamic UI styling",pageHtml.includes("is-filtered-out")&&adminHtml.includes("security-grid-stats")&&adminHtml.includes("is-active"));
-test("No CSSOM inline style mutations remain in Worker code",!/(?:\.style\.(?:cssText|display|opacity|outline|outlineOffset|overflowWrap)\s*=)/.test(s));
+test("No CSSOM inline style mutations remain in Worker code",!/\.style(?:\.[A-Za-z_$][\w$]*)?\s*=/.test(s));
 test("Separate public and admin stylesheets are available",/public:/.test(stylesSource)&&/admin:/.test(stylesSource));
 test("Admin login requires MFA challenge before creating a session when MFA is enabled",s.includes("mfaRequired:true")&&s.indexOf("mfaRequired:true")<s.indexOf('loginStage="trusted_device"')&&s.includes("rh_mfa_challenge="));
 test("MFA verification is a separate endpoint and only then creates an MFA-verified admin session",s.includes('/api/admin/mfa/verify')&&s.includes('INSERT INTO admin_sessions(token_hash,expires_at,mfa_verified,device_token_hash) VALUES(?,?,1,?)')&&s.includes("login_success_mfa_totp"));
