@@ -1,8 +1,8 @@
 import { createHmac } from "node:crypto";
 
 // This suite is deliberately pinned to the empty, isolated staging Worker.
-const BASE_URL = (process.env.RH_STAGING_BASE_URL || "https://regal-homes-mfa-staging.regalhomes.workers.dev").replace(/\/$/, "");
-const expectedHost = "regal-homes-mfa-staging.regalhomes.workers.dev";
+const BASE_URL = (process.env.RH_STAGING_BASE_URL || "https://regal-homes-security-staging.regalhomes.workers.dev").replace(/\/$/, "");
+const expectedHost = "regal-homes-security-staging.regalhomes.workers.dev";
 const target = new URL(BASE_URL);
 if (target.hostname !== expectedHost || target.protocol !== "https:") {
   throw new Error("Refusing to run staging smoke tests outside the dedicated HTTPS staging Worker.");
