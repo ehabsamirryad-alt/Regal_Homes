@@ -167,7 +167,8 @@ await check("L5 anonymous trusted-device revoke denied", "/api/admin/security/de
 // in the Vercel Preview environment and is never copied to production.
 let status = await request("/api/admin/status");
 if (status.status !== 200 || typeof status.data.configured !== "boolean") {
-  throw new Error("Staging admin status endpoint returned an unexpected response.");
+  const contentType=status.response.headers.get("content-type")||"";
+  throw new Error("Staging admin status endpoint returned an unexpected response: HTTP "+status.status+", content-type="+contentType+", body="+status.text.slice(0,240).replace(/\\s+/g," "));
 }
 if (!status.data.configured) {
   const setup = await request("/api/admin/setup", { method: "POST", body: { password: adminPassword } });
