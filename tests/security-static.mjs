@@ -12,7 +12,7 @@ test("Cloudflare AI is disabled in the Worker and Wrangler configuration",!/env\
 test("Bilingual listing translation uses the local glossary without an AI dependency",translationSource.includes("GLOSSARY_AR")&&translationSource.includes("GLOSSARY_EN")&&translationSource.includes("detectTextLanguage")&&!/env\.AI|AI\.run|@cf\//.test(s+translationSource));
 test("Listing translations use Supabase source-hash versioning and bounded retry backoff",s.includes("/rest/v1/listing_translations")&&s.includes("bilingual-v2:")&&s.includes("translation_rate_limited")&&s.includes("retry-after")&&s.includes('engine:"local_glossary"'));
 test("Sentinel security AI report history is read from Neon rather than D1",/NEON_SECURITY_TABLES = Object\.freeze\(\[[\s\S]{0,160}"security_events","security_ai_reports"/.test(readFileSync(new URL("../neon-d1-adapter.mjs",import.meta.url),"utf8")));
-test("Admin bootstrap throttling remains in D1 with authentication-owned limits",/setup:\\)/.test(adapterSource)&&/apiRateLimitTableForKey/.test(adapterSource));
+test("Admin bootstrap throttling remains in D1 with authentication-owned limits",/setup:\)/.test(adapterSource)&&/apiRateLimitTableForKey/.test(adapterSource));
 test("Trusted device revocation enforces session",/if\(p==="\/api\/admin\/security\/device\/revoke"&&m==="POST"\)\{if\(!cfg\|\|!\(await session\(\)\)\)/.test(s));
 test("Mutations require same-origin JSON",/if\(mutation\)\{const origin=request\.headers\.get\("Origin"\)[\s\S]{0,400}origin!==u\.origin/.test(s));
 test("Session cookie flags are secure",/rh_session="\+t\+"; HttpOnly; Secure; SameSite=Strict/.test(s));
