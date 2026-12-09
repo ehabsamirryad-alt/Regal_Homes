@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isNeonSecuritySql, rewriteNeonSecuritySql } from "../neon-d1-adapter.mjs";
+import { apiRateLimitTableForKey, isNeonSecuritySql, rewriteNeonSecuritySql } from "../neon-d1-adapter.mjs";
 
 test("routes only WAF, Sentinel and security-event tables to Neon", () => {
   assert.equal(isNeonSecuritySql("SELECT * FROM security_events WHERE id=?"), true);
+  assert.equal(isNeonSecuritySql("SELECT * FROM app_api_rate_limits WHERE bucket_key=?"), true);
   assert.equal(isNeonSecuritySql("INSERT INTO sentinel_daily_reports(id) VALUES(?)"), true);
   assert.equal(isNeonSecuritySql("SELECT * FROM admin_sessions WHERE id=?"), false);
-  assert.equal(isNeonSecuritySql("SELECT * FROM api_rate_limits WHERE key=?"), false);
+  assert.equal(isNeonSecuritySql("SELECT * FROM api_rate_limits WHERE bucket_key=?"), false);
   assert.equal(isNeonSecuritySql("SELECT * FROM listings WHERE id=?"), false);
 });
 
@@ -28,6 +29,13 @@ test("translates INSERT OR IGNORE and refuses unsupported REPLACE", () => {
   const result = rewriteNeonSecuritySql("INSERT OR IGNORE INTO sentinel_learning_events(id,kind) VALUES(?,?)");
   assert.equal(result.sql, "INSERT INTO security.sentinel_learning_events(id,kind) VALUES($1,$2) ON CONFLICT DO NOTHING");
   assert.throws(() => rewriteNeonSecuritySql("INSERT OR REPLACE INTO security_events(event_type) VALUES(?)"), /insert_or_replace/);
+});
+
+test("keeps auth-owned rate limits on D1 and routes application buckets to Neon", () => {
+  assert.equal(apiRateLimitTableForKey("login:203.0.113.1"), "api_rate_limits");
+  assert.equal(apiRateLimitTableForKey("mfa-verify:203.0.113.1"), "api_rate_limits");
+  assert.equal(apiRateLimitTableForKey("public-listings:203.0.113.1"), "app_api_rate_limits");
+  assert.equal(apiRateLimitTableForKey("sentinel-reports-list:admin"), "app_api_rate_limits");
 });
 
 test("keeps auth-owned and listing-owned tables on D1", () => {
