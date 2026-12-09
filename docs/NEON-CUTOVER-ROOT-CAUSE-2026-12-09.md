@@ -42,16 +42,24 @@ So the earlier Neon migration was a one-time copy, not an ongoing write/read cut
 - Admin sessions, MFA secrets/challenges/recovery state, trusted devices, and authentication-specific rate limits remain D1 by the approved security boundary. They are deliberately not copied into Neon.
 - Listings and listing translations remain on Supabase; they are not supposed to be moved to Neon.
 
-## Backup and restore evidence
+## Latest production backup and restore — 2026-12-09B
 
-- Canonical full D1 export was encrypted with AES-256-GCM and uploaded to the private Neon Object Storage bucket at `production/2026-12-09/regal-homes-production-20261209.sql.aesgcm`.
-- A separate restore-compatible encrypted SQL object is stored at `production/2026-12-09/regal-homes-production-20261209.restore-compatible.sql.aesgcm`. It preserves the same rows while splitting oversized report/archive text values into small chunked updates so D1 import accepts them.
-- The plaintext SHA-256 of the canonical export is `0e984670ecde45b87743f4fe4727c05ea834f9d842491e50e0c84fb63ce34961`.
-- The restore-compatible plaintext SHA-256 is `1ad16415d0736e15969e768cdbb26980704c1d1918560af0a646aaa4c4eac32a`; its MD5 (used by D1 import) is `355d8251305254b2ced17c2089be318d`.
-- The restore target is the separate EU D1 database `regal-prod-restore-20261209` (`eb897edb-5778-4ffe-8f87-89956c3a80a4`). Import completed: 39 application tables, 29 indexes, 78,673 rows, 79,469 SQL statements, 313,706 rows written.
-- Source and restored D1 schemas matched exactly across 69 SQLite schema objects (40 tables including the reserved D1 table, and 29 indexes). All 39 application-table row counts matched. The original and transformed SQL dumps both passed local SQLite `integrity_check=ok`; every table's row count and row SHA-256 matched between the original and restore-compatible local databases.
-- The Vercel project `regal-backup-runner` stores the AES key separately as the sensitive environment variable `REGAL_PROD_D1_BACKUP_AES_KEY` (production target). The key is not stored beside the backup object.
-- The Vercel transfer sandbox was deleted after removing plaintext SQL/database files; both snapshots containing those files were deleted too.
+- Cloudflare exported the full production D1 database `regal-homes-listings` (database ID `5822c8df-b109-411d-9832-e8ddfaab24cf`) as D1-compatible SQL. The canonical dump is 86,322,111 bytes, SHA-256 `120c194d06a7ff7d4d38e1b51542effc435411a3136203465781fdace160106c`, MD5 `3650809c7e54b95c7905cf2793d881c4`.
+- The raw export was encrypted with AES-256-GCM and uploaded to the private Neon Object Storage bucket at `production/2026-12-09B/regal-homes-production-20261209B.sql.aesgcm`. The object was downloaded again, decrypted, and compared byte-for-byte with the original export.
+- The encryption format is `REGALD1GCM1 || 12-byte IV || 16-byte authentication tag || ciphertext`. The key is stored separately in the Vercel sensitive environment variable `REGAL_PROD_D1_BACKUP_AES_KEY_20261209B`; it is not in Git or in the Neon bucket.
+- **Exact import failure diagnosed:** Cloudflare D1 rejected the raw dump with `SQLITE_TOOBIG` / `statement too long`. The file size itself (about 86 MB) was not the problem. Fourteen single-row INSERT statements in `sentinel_daily_reports` and `sentinel_retention_archive` contained oversized JSON text values (up to 384,088 characters).
+- The repeatable restore transformer now splits those 23 large JSON fields into 1,991 small append-only UPDATE statements while retaining the original row values. The transformed dump is 86,579,986 bytes, SHA-256 `1181ad57f201d635b6175024ad2ec10a00b6d0fbb442be81ff31026e0eada603`, MD5 `fc669879a8125dc25a99c541a081eea4`. It is separately encrypted and stored at `production/2026-12-09B/regal-homes-production-20261209B.restore-compatible.sql.aesgcm`.
+- Both encrypted objects were read back from Neon and successfully decrypted with AES-256-GCM; encrypted readback hashes matched the uploaded objects and decrypted hashes matched the original plaintexts. A 3,671-byte manifest is stored at `production/2026-12-09B/manifest.json`.
+- The transformed SQL passed local SQLite validation: `integrity_check=ok`, zero foreign-key violations, 39 application tables, 68 schema objects, and identical per-table row hashes and schema between the canonical and transformed dumps.
+- Import completed into a separate EU D1 database `regal-prod-restore-final-20261209` (ID `c7f61666-07f1-48e5-b0c1-ce6fe51c72b8`): 80,739 SQL statements, 39 application tables, 78,674 rows, 68 schema objects, and 77,561,856 bytes.
+- **Strongest restore proof:** a fresh D1 export of the restored database was downloaded and was byte-for-byte identical to the original production export: same 86,322,111 bytes, same SHA-256, and same MD5. The restored database's four key counts also matched the source snapshot (6 listings, 311 security events, 24 backup-status rows, 6 daily reports).
+- The Vercel sandbox was used only as an isolated transfer/verification environment. Its plaintext SQL and local SQLite copies are removed after verification; the sandbox is then deleted. Production D1 and the live Worker were not modified by the restore test.
+
+### Scope of the parity claim
+
+- Exact row-by-row checks are recorded for `security_events` (311/311), `sentinel_backup_status` (24/24), and `zone_waf_rate_limits` (19/19).
+- All 23 WAF/Sentinel tables have matching row counts between D1 and Neon (77,593 rows total). The remaining large WAF/Sentinel tables still need full row-by-row checksum verification before claiming universal byte-level Neon parity.
+- The backup/restore workflow is now verified. This does **not** mean the application write/read cutover to Neon is complete.
 
 ## Required Neon cutover design
 
