@@ -14,18 +14,13 @@ database_id = "5822c8df-b109-411d-9832-e8ddfaab24cf"
 [browser]
 binding = "BROWSER"
 
-[[hyperdrive]]
-binding = "SECURITY_DB"
-id = "6a33899a589d4ded9e682780a2529a1e"
 
-[[services]]
-binding = "SENTINEL_PROBE"
-service = "regal-sentinel-probe"
-
-[triggers]
-crons = ["*/5 * * * *", "15 0 * * *", "5 22 * * *"]
 
 [observability]
 enabled = true
 head_sampling_rate = 1
 redact_query_string = true
+
+[vars]
+REGAL_SECURITY_STACK_DISABLED = "1"
+SUPABASE_LISTINGS_PRIMARY = "1"
