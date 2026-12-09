@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One-way, staging-only D1 -> Neon auth-data copy. Sensitive rows stay in RAM."""
 import getpass, json, subprocess, sys
-from urllib.parse import urlsplit, unquote
+from urllib.parse import urlsplit, unquote, parse_qs
 
 DB_NAME = "regal-homes-listings"
 EXPECTED_HOST = "ep-quiet-bar-bhzxwxgy.c-10.eu-central-1.aws.neon.tech"
@@ -33,9 +33,40 @@ def parse_rows(raw, table):
         die("Unexpected Wrangler output for " + table + ". No Neon writes made.")
     return rows
 
+def parse_neon_connection_string(raw):
+    """Validate the isolated Neon URL without printing its password."""
+    try:
+        u = urlsplit(raw)
+        host = (u.hostname or "").lower()
+        db = unquote((u.path or "").lstrip("/"))
+        user = unquote(u.username or "")
+        password = unquote(u.password or "")
+        port = u.port if u.port is not None else 5432
+        options = parse_qs(u.query, keep_blank_values=True, strict_parsing=True)
+    except Exception:
+        die("Invalid connection string format.")
+    if u.scheme not in ("postgres", "postgresql") or u.fragment:
+        die("Use a PostgreSQL connection URL without a fragment.")
+    if host != EXPECTED_HOST:
+        die("Wrong endpoint. Use DIRECT host (without -pooler) for the isolated restore-proof branch.")
+    if db != EXPECTED_DB or user != EXPECTED_USER or not password:
+        die("Wrong database/role or missing password. Expected neondb / regal_security_owner.")
+    # Neon URLs may include channel_binding=require. pg8000 1.31.2 supports
+    # SCRAM channel binding and TLS is enforced by ssl_context=True below.
+    allowed_options = (
+        {"sslmode": ["require"]},
+        {"sslmode": ["require"], "channel_binding": ["require"]},
+    )
+    if options and options not in allowed_options:
+        die("Unsupported connection URL options. Only sslmode=require and optional channel_binding=require are accepted.")
+    if not (1 <= port <= 65535):
+        die("Invalid PostgreSQL port.")
+    return {"host": host, "database": db, "user": user, "password": password, "port": port}
+
+
 def read_d1(table):
     sql = 'SELECT * FROM "' + table + '"'
-    cmd = ["npx","--yes","wrangler","d1","execute",DB_NAME,"--remote","--json","--command",sql]
+    cmd = ["npx","--yes","wrangler@4.172.1","d1","execute",DB_NAME,"--remote","--json","--command",sql]
     p = subprocess.run(cmd, text=True, capture_output=True)
     if p.returncode:
         msg = (p.stderr + p.stdout).lower()
@@ -48,13 +79,8 @@ def main():
     print("REGAL HOMES — D1 to isolated Neon branch (data copy only)")
     raw = getpass.getpass("Paste DIRECT Neon connection string (hidden input): ").strip()
     if not raw: die("No connection string supplied.")
-    try:
-        u=urlsplit(raw); host=u.hostname or ""; db=(u.path or "").lstrip("/")
-        user=unquote(u.username or ""); password=unquote(u.password or ""); port=u.port or 5432
-    except Exception: die("Invalid connection string format.")
-    if host != EXPECTED_HOST: die("Wrong endpoint. Use DIRECT host (without -pooler) for the isolated restore-proof branch.")
-    if db != EXPECTED_DB or user != EXPECTED_USER or not password or u.query:
-        die("Wrong database/role or unsupported URL options. Expected neondb / regal_security_owner.")
+    target = parse_neon_connection_string(raw)
+    host, db, user, password, port = (target[k] for k in ("host", "database", "user", "password", "port"))
     try: import pg8000.dbapi
     except Exception: die("Missing driver. Run: python -m pip install --user pg8000==1.31.2")
     try:
