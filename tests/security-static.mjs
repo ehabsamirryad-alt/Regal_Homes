@@ -36,7 +36,7 @@ function readJsonStringAfter(source,marker){
  const markerAt=source.indexOf(marker);
  if(markerAt<0)return "";
  const valueStart=markerAt+marker.length;
- const match=/^"(?:\\\\.|[^"\\\\])*"/s.exec(source.slice(valueStart));
+ const match=/^"(?:\\.|[^"\\])*"/s.exec(source.slice(valueStart));
  if(!match)throw new Error("Could not locate JSON string literal after "+marker);
  return JSON.parse(match[0]);
 }
