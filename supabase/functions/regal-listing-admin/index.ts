@@ -273,8 +273,17 @@ Deno.serve(async (req: Request) => {
     if ((req.method === "DELETE" || req.method === "POST") && action === "delete") {
       const id = String(payload.id || url.searchParams.get("id") || "");
       if (!id) return json({ ok: false, error: "listing_id_required" }, 400);
-      const assets = await rest("/rest/v1/listing_assets?listing_id=eq." + encodeURIComponent(id) + "&select=object_path");
-      for (const a of assets.body || []) await fetch(base + "/storage/v1/object/property-images/" + String(a.object_path).split("/").map(encodeURIComponent).join("/"), { method: "DELETE", headers, signal: AbortSignal.timeout(10000) });
+      const assets = await rest("/rest/v1/listing_assets?listing_id=eq." + encodeURIComponent(id) + "&select=asset_id,object_path");
+      const listing = await rest(listingUrl(id));
+      if (!listing.body?.length) return json({ ok: false, error: "not_found" }, 404);
+      await rest(listingUrl(id), { method: "PATCH", headers: { "content-type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify({ photos: "[]", updated_at: new Date().toISOString() }) });
+      const failedPaths: string[] = [];
+      for (const asset of assets.body || []) {
+        try {
+          if (!await removeStorageObject(String(asset.object_path))) failedPaths.push(String(asset.object_path));
+        } catch { failedPaths.push(String(asset.object_path)); }
+      }
+      if (failedPaths.length) return json({ ok: false, error: "storage_cleanup_incomplete", pending_assets: failedPaths.length, retry_required: true }, 502);
       await rest("/rest/v1/listings?id=eq." + encodeURIComponent(id), { method: "DELETE" });
       return json({ ok: true });
     }
