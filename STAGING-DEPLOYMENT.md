@@ -12,10 +12,10 @@ npx wrangler deploy --config wrangler.staging.toml
 
 - Worker: `regal-homes-security-staging`
 - D1 binding `DB`: staging database `cc08fd81-dbd4-4b4a-9bba-596385788c3d`
-- Hyperdrive binding `SECURITY_DB`: config `6a33899a589d4ded9e682780a2529a1e`
+- Neon routing: disabled in Staging with `NEON_SECURITY_DISABLED = "1"`; there is no `SECURITY_DB` binding. WAF/Sentinel allowlisted tables fall back to the isolated Staging D1 database.
 - Browser binding: `BROWSER`
-- Cron schedules: `*/5 * * * *` and `5 22 * * *`
-- Compatibility date: `2026-12-04`
+- Cron schedule: `*/5 * * * *` (staging-only synthetic WAF queue; no production Neon access)
+- Compatibility date: `2026-12-04`; flag: `nodejs_compat_v2`
 
 ## Secrets intentionally not stored in Git
 
@@ -27,7 +27,7 @@ Set and validate these through the Cloudflare dashboard or Wrangler secrets befo
 - `CLOUDFLARE_AUDIT_TOKEN`
 - `RESEND_API_KEY`
 
-The current staging account inspection showed mock placeholder values for several of these settings. They are not valid operational secrets. Do not treat this environment as production-ready MFA, email, Cloudflare API bridge, or Supabase sync until each required secret is set to a real staging-only value and verified.
+The unused plaintext `RESEND_API_KEY` placeholder was removed from Staging; no Resend API binding is required by the active Staging bundle. The remaining secret bindings must still be validated as staging-only operational secrets before authenticated or account-mutating tests.
 
 ## Deployment safety
 
@@ -35,10 +35,10 @@ The current staging account inspection showed mock placeholder values for severa
 - Do not deploy this branch until the Worker entry point and its WAF/Sentinel data-access paths have been reconciled and tested.
 - Cloudflare edge WAF/DDoS controls remain managed by Cloudflare; this application-level WAF does not replace them.
 - Authentication, MFA, session, and auth rate-limit persistence stays on D1.
-- WAF and Sentinel application tables are routed through `neon-security-db.js` to Neon via `SECURITY_DB`; the explicit allowlist keeps admin authentication, MFA, sessions, trusted devices, auth rate limits, listings and translation cache on D1. Mixed D1/Neon SQL statements and batches are rejected rather than silently split.
-- Zone WAF is seeded in Neon with nine baseline rules and `mode=monitor`; all rules start as monitor-only. This is a new staging baseline, not a copy of the D1 staging rows (Cloudflare D1's daily read quota blocked export during this pass). No blocking mode is enabled.
+- Production routes the WAF/Sentinel allowlist through `neon-security-db.js` to the production-only `SECURITY_DB` Hyperdrive binding. Staging sets `NEON_SECURITY_DISABLED=1` and routes that same allowlist to its isolated D1 database instead. Admin authentication, MFA, sessions, trusted devices, auth rate limits, listings and translation cache remain D1-backed in both environments. Mixed D1/Neon SQL statements and batches are rejected rather than silently split.
+- Production Neon `main` contains nine baseline Zone WAF rules with `mode=monitor`; all rules start monitor-only. Staging is isolated on D1 and does not read or write the Neon premerge branch. The premerge branch remains preserved for audit; no blocking mode is enabled.
 - A staging-only WAF synthetic-test control row exists in Neon. The WAF dashboard, API routes, request inspection, rule/config audit and synthetic-test summaries are wired to Neon in the source branch.
-- The Hyperdrive binding being present does not prove runtime connectivity; a successful Cloudflare Worker runtime test is still required before deployment.
+- Production Hyperdrive config `6a33899a589d4ded9e682780a2529a1e` was repointed to Neon `main` (`br-frosty-sky-bha5t50r`). The config origin was read back successfully, but a Worker-originated probe could not be completed through the current tool network boundary; runtime verification remains a release gate. Staging intentionally has no Hyperdrive binding.
 
 ## Current verification status
 
