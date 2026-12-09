@@ -142,5 +142,5 @@ export function createNeonD1Adapter(env) {
 }
 
 export function withNeonSecurityDb(env) {
-  return { ...env, DB: createNeonD1Adapter(env) };
+  return { ...env, D1_DB: env.D1_DB || env.DB, DB: createNeonD1Adapter(env) };
 }
