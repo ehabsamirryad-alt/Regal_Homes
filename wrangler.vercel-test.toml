@@ -1,6 +1,7 @@
 name = "regal-homes-security-staging"
 main = "worker.js"
 compatibility_date = "2026-12-04"
+compatibility_flags = ["nodejs_compat"]
 account_id = "42eb84cda28788392a3b38a684fd16cb"
 workers_dev = true
 keep_vars = true
@@ -9,6 +10,12 @@ keep_vars = true
 binding = "DB"
 database_name = "regal-homes-isolated-test-clean"
 database_id = "cc08fd81-dbd4-4b4a-9bba-596385788c3d"
+
+[browser]
+binding = "BROWSER"
+
+[triggers]
+crons = ["15 2 * * *"]
 
 [observability]
 enabled = true
