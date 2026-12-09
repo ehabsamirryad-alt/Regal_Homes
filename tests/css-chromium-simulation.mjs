@@ -128,6 +128,10 @@ try {
   }
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     const adminPage = await browser.newPage({ viewport });
+    const securityRequests = [];
+    adminPage.on("request", request => {
+      if (new URL(request.url()).pathname.startsWith("/api/admin/security")) securityRequests.push(request.url());
+    });
     adminPage.on("pageerror", error => { throw error; });
     adminPage.on("console", msg => { if (msg.type() === "error" && /Content Security Policy|Refused to apply inline style/.test(msg.text())) violations.push(msg.text()); });
     await adminPage.goto(base + "/admin", { waitUntil: "domcontentloaded" });
@@ -157,9 +161,13 @@ try {
     assert.equal(adminStyles.inlineStyles, 0);
     assert.equal(adminStyles.inlineStyleBlocks, 0);
     assert.equal(adminStyles.horizontalOverflow, false);
-    await adminPage.locator('[data-admin-tab="security"]').first().click();
-    assert.equal(await adminPage.locator('[data-admin-panel="security"]').evaluate(el => el.hidden), false);
-    assert.equal(await adminPage.locator('[data-admin-panel="dashboard"]').evaluate(el => el.hidden), true);
+    assert.equal(await adminPage.locator('[data-admin-tab="security"]').first().isVisible(), false);
+    assert.equal(await adminPage.locator('[data-admin-tab="alerts"]').first().isVisible(), false);
+    assert.equal(await adminPage.locator('[data-admin-tab="security-summary"]').first().isVisible(), false);
+    assert.equal(await adminPage.locator('[data-admin-panel="security"]').evaluate(el => getComputedStyle(el).display), "none");
+    assert.equal(await adminPage.locator('[data-admin-panel="alerts"]').evaluate(el => getComputedStyle(el).display), "none");
+    assert.equal(await adminPage.locator('[data-admin-panel="security-summary"]').evaluate(el => getComputedStyle(el).display), "none");
+    assert.deepEqual(securityRequests, []);
     await adminPage.locator('[data-admin-tab="listings"]').first().click();
     await adminPage.locator('[data-listing-view="list"]').first().click();
     assert.equal(await adminPage.locator("#listingItemsSection").evaluate(el => el.hidden), false);
