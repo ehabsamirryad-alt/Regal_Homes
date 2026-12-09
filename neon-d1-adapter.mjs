@@ -142,7 +142,7 @@ export function createNeonD1Adapter(env) {
 }
 
 export function apiRateLimitTableForKey(key) {
-  return /^(?:login|mfa-|admin-login|password-|auth-|session-)/i.test(String(key || "")) ? "api_rate_limits" : "app_api_rate_limits";
+  return /^(?:login|mfa-|admin-login|password-|auth-|session-|setup:)/i.test(String(key || "")) ? "api_rate_limits" : "app_api_rate_limits";
 }
 
 export function withNeonSecurityDb(env) {
