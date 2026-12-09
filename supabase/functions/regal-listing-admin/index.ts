@@ -260,8 +260,10 @@ Deno.serve(async (req: Request) => {
         v.photos = JSON.stringify(photoUrls);
         const { body } = await rest(listingUrl(id), { method: "PATCH", headers: { "content-type": "application/json", Prefer: "return=representation" }, body: JSON.stringify(v) });
         if (!body?.length) throw new Error("listing_update_not_confirmed");
-        await removeObsoleteAssets(id, photoUrls);
-        return json({ ok: true, item: body[0] });
+        let cleanupPending = false;
+        try { await removeObsoleteAssets(id, photoUrls); }
+        catch (cleanupError) { cleanupPending = true; console.error("regal_obsolete_asset_cleanup_pending", id, String((cleanupError as Error)?.message || cleanupError).slice(0, 160)); }
+        return json({ ok: true, item: body[0], cleanup_pending: cleanupPending });
       } catch (error) {
         const failures = await cleanupNewAssets(createdAssets);
         if (failures.length) console.error("regal_update_compensation_incomplete", id, failures.length);
