@@ -2,7 +2,7 @@
 
 ## Result
 
-<badge>Verified</badge> The production D1 export was encrypted, uploaded to private Neon Object Storage, read back, decrypted, and restored into a separate EU D1 database. A fresh export from the restored database was byte-for-byte identical to the original production export.
+**Verified.** The production D1 export was encrypted, uploaded to private Neon Object Storage, read back, decrypted, and restored into a separate EU D1 database. A fresh export from the restored database was byte-for-byte identical to the original production export.
 
 - Source database: `regal-homes-listings` — `5822c8df-b109-411d-9832-e8ddfaab24cf`
 - Restore database: `regal-prod-restore-final-20261209` — `c7f61666-07f1-48e5-b0c1-ce6fe51c72b8`
